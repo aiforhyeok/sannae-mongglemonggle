@@ -74,7 +74,7 @@ border-radius:10px;font:inherit;font-weight:500;cursor:pointer;text-align:left;t
 
 .ph{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
 .ph h1{font-size:27px;line-height:1.2;margin:0;font-weight:760;letter-spacing:-.03em}
-.ph p{margin:6px 0 0;color:var(--mute);max-width:96ch;text-wrap:pretty}
+.ph p{margin:6px 0 0;color:var(--mute);max-width:96ch;text-wrap:balance}
 
 /* ---------- 카드 · 표 ---------- */
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:22px;margin-bottom:16px}
@@ -153,6 +153,7 @@ input.num{text-align:right;width:124px}input.sm{width:78px}
 .ex dd>span.eg{margin-top:6px;padding:7px 11px;border-radius:8px;background:var(--field);color:var(--ink2)}.help.on .pop{display:block}
 .ph>div:last-child{margin-left:auto}.ph>div:first-child{flex:1 1 0;min-width:min(100%,270px)}.help-tr{position:absolute;right:22px;top:20px}
 @media(hover:hover){.help:hover .pop{display:block}#app:has(.help.on) .help:not(.on) .pop{display:none}.help:not(.on):hover>button{border-color:var(--acc);color:var(--acc)}}
+.ex dd>span,.pop .lead,p.small,div.small,p.mute,div.mute,.stat small,.tip,.note{text-wrap:balance}
 p.ln{line-height:1.75}.tip.ln{line-height:1.75}
 .mute{color:var(--mute)}.small{font-size:12.5px}.pos{color:var(--pos)}.neg{color:var(--neg)}
 .tag{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:650;white-space:nowrap;vertical-align:middle}
@@ -996,9 +997,12 @@ return `<div class="lc-wrap"><div class="lc-main" id="lcMain">${chartBox('lc',w=
 /* 새로고침해도 보던 탭에 머문다: 마지막 탭을 localStorage에 기억해 두고, 없거나 지금 없는 탭이면 '메뉴'로 시작 */
 const TAB_KEY='store-pnl-tab';
 let tab=(()=>{try{const t=localStorage.getItem(TAB_KEY);return t&&['master','menus','ings','sales','trend','stock','price','set','pnl','cmp','goal'].includes(t)?t:'master'}catch(e){return 'master'}})();
-const UI={help:{on:null,key:'',up:false,max:420,dx:0},pnl:{src:'manual',rev:'15000000',month:'',qty:{}},sale:{date:today(),mode:'day'},trend:{unit:'week',range:90},menuSel:null,
+const uiInit=()=>{const UI={help:{on:null,key:'',up:false,max:420,dx:0},pnl:{src:'manual',rev:'15000000',month:'',qty:{}},sale:{date:today(),mode:'day'},trend:{unit:'week',range:90},menuSel:null,
 msort:{key:'order',dir:'asc',serve:'all'}};
 UI.trend.serve='all';UI.set={ym:curMonth()};UI.goal={ym:curMonth(),days:0,laborDelta:0};UI.stock={f:'all'};UI.cmp={a:curMonth(),b:shiftMonth(curMonth(),-1),year:+curMonth().slice(0,4)};UI.price={sel:null,range:180,err:'',form:{ingId:'',vendor:'',price:'',qty:'',date:'',apply:true}};UI.ingSel=null;UI.alt={};
+return UI};
+const UI=uiInit();
+function resetView(){Object.keys(UI).forEach(k=>delete UI[k]);Object.assign(UI,uiInit());tab='master';try{localStorage.removeItem(TAB_KEY)}catch(e){}}
 const TABS=[['master','메뉴'],['menus','메뉴별 재료/원가'],['ings','재료/구매처'],['sales','판매 입력'],['trend','판매추이/분석'],['stock','재고 관리'],['price','재료 가격 변동'],['set','비용/세금 설정'],['pnl','손익 계산'],['cmp','월별 비교'],['goal','목표 역산'],['users','계정 관리']];
 const LABEL=Object.fromEntries(TABS);
 /* 창이 좁을 때(861~1180px) 왼쪽 메뉴에 쓰는 짧은 이름 */
@@ -1559,9 +1563,10 @@ if(!confirm(`‘${it.name}’ 항목을 직원별 계산으로 바꿀까요?\n�
 it.kind='labor';if(!(S.settings.staff||[]).length)S.settings.staff=sampleStaff(true);save();render();
 }
 /* 설명 목록: [[제목, 줄1, 줄2, …], …]. 제목만 있는 문자열은 묶음 제목 */
-const exList=(rows,style='')=>`<dl class="ex"${style?` style="${style}"`:''}>${rows.map(r=>typeof r==='string'?`<h3>${r}</h3>`:`<dt>${r[0]}</dt><dd>${r.slice(1).filter(Boolean).map(x=>`<span${x.startsWith('예:')?' class="eg"':''}>${x}</span>`).join('')}</dd>`).join('')}</dl>`;
+const sentBr=x=>x.replace(/([다요]\.(?:<\/b>)?) (?=\S)/g,'$1<br>').replace(/([%’”)])(?=[가-힣])/g,'$1⁠');
+const exList=(rows,style='')=>`<dl class="ex"${style?` style="${style}"`:''}>${rows.map(r=>typeof r==='string'?`<h3>${r}</h3>`:`<dt>${r[0]}</dt><dd>${r.slice(1).filter(Boolean).map(x=>`<span${x.startsWith('예:')?' class="eg"':''}>${sentBr(x)}</span>`).join('')}</dd>`).join('')}</dl>`;
 /* ? 안내창. 고정 여부와 위치는 UI.help에 두어, 저장·동기화로 화면을 다시 그려도 그대로 떠 있게 한다 */
-const helpBox=(key,title,lead,rows)=>{const h=UI.help,on=h.on===key,me=h.key===key;return `<div class="help ${on?'on':''}" data-k="${key}" onmouseenter="helpFit(this)"><button type="button" aria-label="${title} 설명" aria-expanded="${on}" onclick="helpPin(this.parentNode)">?</button><div class="pop ${me&&h.up?'up':''}" style="right:${me?h.dx:0}px"><div role="region" aria-label="${title} 설명" tabindex="-1" style="max-height:${me?h.max:420}px"><p class="lead">${lead}</p>${exList(rows.filter(Boolean))}</div></div></div>`};
+const helpBox=(key,title,lead,rows)=>{const h=UI.help,on=h.on===key,me=h.key===key;return `<div class="help ${on?'on':''}" data-k="${key}" onmouseenter="helpFit(this)"><button type="button" aria-label="${title} 설명" aria-expanded="${on}" onclick="helpPin(this.parentNode)">?</button><div class="pop ${me&&h.up?'up':''}" style="right:${me?h.dx:0}px"><div role="region" aria-label="${title} 설명" tabindex="-1" style="max-height:${me?h.max:420}px"><p class="lead">${sentBr(lead)}</p>${exList(rows.filter(Boolean))}</div></div></div>`};
 function helpFit(el){ // 화면 안에 다 들어오도록 넓은 쪽(아래/위)에 띄우고, 왼쪽이 잘리면 오른쪽으로 민다
 if(UI.help.on)return;
 const r=el.getBoundingClientRect(),a=document.getElementById('app').getBoundingClientRect(),dn=innerHeight-r.bottom-20,up=r.top-20,u=dn<380&&up>dn,h=UI.help,w=Math.min(640,a.width),L=Math.max(a.left,r.right-w);
@@ -1774,7 +1779,7 @@ g&&['두 비율을 모르겠다면','한 달 치 영수증을 모아 나눠 보�
 s&&['업종별 부가가치율','업종마다 나라에서 정한 비율이고, 음식점은 15%입니다.','예: 매출 800만 원 × 15% × 10% = 12만 원. 여기서 카드 매출 공제를 뺀 금액을 냅니다.'],
 (g||s)&&['매출 중 카드·<br>현금영수증','전체 매출 중 카드와 현금영수증으로 받은 것이 몇 %인지 넣습니다. 포스기의 결제 내역에서 확인할 수 있습니다.','이 매출의 1.3%를 부가세에서 깎아 줍니다(1년에 1,000만 원까지, 2027년 말까지).','2028년부터는 1.0%(1년에 500만 원까지)로 자동으로 바뀝니다.','예: 매출 1,700만 원 중 95%를 카드로 받았다면 약 21만 원을 덜 냅니다.'],
 g&&['그 밖의 공제 (월)','세무사가 따로 알려 준 공제가 있을 때만 한 달 금액으로 넣으세요. 없으면 0으로 두시면 됩니다.'],
-g&&['세금계산서를<br>받는 비용','월세나 전기요금처럼 세금계산서를 받는 비용을 눌러 주세요. 그 안에 든 부가세만큼 덜 냅니다.','예: 월세 110만 원(부가세 포함)을 누르면 부가세가 10만 원 줄어듭니다.','누르면 안 되는 것도 있습니다. 수도요금은 원래 부가세가 없고, 건물주가 세금계산서를 주지 않는 월세도 해당되지 않습니다.'],
+g&&['세금계산서를<br>받는 비용','월세나 전기요금처럼 세금계산서를 받는 비용을 눌러 주세요. 그 안에 든 부가세만큼 덜 냅니다.','예: 월세 110만 원(부가세 포함)을 누르면 부가세가 10만 원 줄어듭니다.','누르면 안 되는 것도 있습니다. 수도요금은 원래 부가세가 없습니다. 건물주가 세금계산서를 주지 않는 월세도 누르지 마세요.'],
 g&&['계산 순서','매출 × 10/110','− 과세 재료와 세금계산서를 받는 비용 × 10/110','− 면세 재료 × 9/109','− 카드·현금영수증 매출 × 1.3%','− 그 밖의 공제'],
 s&&['계산 순서','매출 × 부가가치율 × 10%','− 카드·현금영수증 매출 × 1.3%'],
 '소득세 · 1년 동안 남긴 이익에 내는 세금',
@@ -1801,7 +1806,7 @@ const wageHint=(s)=>{if(s.owner)return '';
 if(s.type==='hourly'){const mo=hourlyToMonthly(s.wage,s.hours);
 return (N(s.wage)>0&&N(s.wage)<mw?`<div class="err" style="margin-top:4px">${ym.slice(0,4)}년 최저임금(${fmt(mw)}원) 미달</div>`:'')+(N(s.wage)>0?`<div class="mute small" style="margin-top:4px;text-align:right">월 환산 약 ${won(mo)} (주휴 포함)</div>`:'')}
 const eh=monthlyToHourly(s.wage,s.hours);
-return (N(s.wage)>0&&eh>0&&eh<mw?`<div class="err" style="margin-top:4px">환산 시급 ${fmt(eh)}원 — 최저임금(${fmt(mw)}원) 미달</div>`:'')+(N(s.wage)>0&&eh>0?`<div class="mute small" style="margin-top:4px;text-align:right">환산 시급 약 ${fmt(eh)}원 (주휴 포함 월 ${fn(Math.round((N(s.hours)+(N(s.hours)>=15?Math.min(8,N(s.hours)/5):0))*WEEKS_PER_MONTH))}시간 기준)</div>`:'')};
+return (N(s.wage)>0&&eh>0&&eh<mw?`<div class="err" style="margin-top:4px">환산 시급 ${fmt(eh)}원 — 최저임금(${fmt(mw)}원) 미달</div>`:'')+(N(s.wage)>0&&eh>0?`<div class="mute small" style="margin-top:4px;text-align:right">환산 시급 약 ${fmt(eh)}원<br>(주휴 포함 월 ${fn(Math.round((N(s.hours)+(N(s.hours)>=15?Math.min(8,N(s.hours)/5):0))*WEEKS_PER_MONTH))}시간 기준)</div>`:'')};
 const staffRows=costs.map(({s,c})=>{const ow=!!s.owner,tp=ow?'owner':s.type==='monthly'?'monthly':'hourly';
 return `<tr><td><input style="width:110px;font-weight:600" value="${esc(s.name)}" onchange="setStaff('${s.id}','name',this.value)"><br><input style="width:110px;margin-top:4px;font-size:12px" value="${esc(s.role||'')}" placeholder="역할" onchange="setStaff('${s.id}','role',this.value)"></td>
 <td><select onchange="setStaff('${s.id}','type',this.value)"><option value="hourly" ${tp==='hourly'?'selected':''}>시급제</option><option value="monthly" ${tp==='monthly'?'selected':''}>월급제</option><option value="owner" ${tp==='owner'?'selected':''}>사업주(제외)</option></select>${tp==='owner'?'':`<div class="mute small" style="margin-top:4px">${tp==='hourly'?'시급 × 시간 + 주휴':'월급에 주휴 포함'}</div>`}</td>
@@ -1827,7 +1832,7 @@ ${hasLaborItem?'':`<div class="sample" style="margin:0 0 14px"><span>지금은 �
 ${staff.length?`<div class="tbl"><table class="tight staff"><tr><th>직원</th><th>형태</th><th>급여</th><th>주 소정시간</th><th style="text-align:center">4대보험</th><th style="text-align:center">퇴직금</th><th>월 인건비</th><th></th></tr>${staffRows}
 <tr class="total"><td>합계</td><td></td><td></td><td></td><td></td><td></td><td class="nw">${won(laborTotal(staff,law))}</td><td></td></tr></table></div>
 <div class="kpis"><div class="kpi"><small>급여 합계 (주휴 포함)</small><b>${won(sum('base')+sum('holiday'))}</b><span>그중 주휴수당 ${won(sum('holiday'))}</span></div>
-<div class="kpi"><small>4대보험 (사업주 부담)</small><b>${won(sum('ins'))}</b><span>${supSave>0?`두루누리 지원으로 ${won(supSave)} 절감 반영`:'두루누리 해당 없음'}</span></div>
+<div class="kpi"><small>4대보험 (사업주 부담)</small><b>${won(sum('ins'))}</b><span>${supSave>0?`두루누리 지원으로 ${won(supSave)} 절감 반영`:'두루누리 해당 없음'}</span></div>
 <div class="kpi"><small>퇴직금 충당 (월)</small><b>${won(sum('retire'))}</b><span>급여의 1/12</span></div>
 <div class="kpi"><small>월 인건비 합계</small><b>${won(laborTotal(staff,law))}</b><span>손익 계산에 반영되는 금액</span></div></div>`
 :'<div class="empty">등록된 직원이 없습니다. “직원 추가”로 시작하세요.</div>'}
@@ -2080,7 +2085,7 @@ return head('재고 관리','마지막으로 센 재고에서 그 뒤 판매분�
 <div class="kpi"><small>부족</small><b class="${cnt('low')?'neg':''}">${cnt('low')}개</b><span>안전일수의 절반 이하</span></div>
 <div class="kpi"><small>주의</small><b style="${cnt('warn')?'color:var(--warn)':''}">${cnt('warn')}개</b><span>안전일수 이하</span></div>
 <div class="kpi"><small>안전</small><b class="pos">${cnt('ok')}개</b><span>안전일수 초과</span></div>
-${C?`<div class="kpi"><small>발주 필요 금액 (추정)</small><b>${won(orderCost)}</b><span>부족·주의 재료를 영업일 ${STOCK_DEFAULT_DAYS+weeklyOpenDays()}일치로 채울 때</span></div>`:''}</div>
+${C?`<div class="kpi"><small>발주 필요 금액 (추정)</small><b>${won(orderCost)}</b><span>부족·주의 재료를 영업일 ${STOCK_DEFAULT_DAYS+weeklyOpenDays()}일치로 채울 때</span></div>`:''}</div>
 <div class="card">
 <div class="toolbar">${seg([['all','전체'],['alert','부족·주의'],['low','부족'],['warn','주의'],['ok','안전'],['none','미입력']],f,'setStockFilter')}
 <span class="sub">${cnt('none')?`재고 미입력 ${cnt('none')}개 · `:''}최근 ${USAGE_WINDOW}일 판매 기준 · 영업한 ${wu.days}일로 평균을 계산했습니다 · 주 ${weeklyOpenDays()}일 영업</span></div>
@@ -2575,7 +2580,7 @@ const f=await loadFirebase();
 await f.au.signInWithEmailAndPassword(f.auth,id.includes('@')?id:id.toLowerCase()+'@'+ID_DOMAIN,pw);
 btn.textContent='데이터 불러오는 중…';
 await enter(id);
-$('lgPw').value='';startCloud();
+$('lgPw').value='';resetView();startCloud();scrollTo(0,0);
 }catch(e){
 console.error(e);stopCloud();
 if(FB&&FB.auth.currentUser)await FB.au.signOut(FB.auth).catch(()=>{});
