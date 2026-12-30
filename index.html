@@ -188,6 +188,9 @@ details[open]>summary::before{transform:rotate(90deg)}
 .dlg .fld>span{font-size:12.5px}
 .dlg input:not([type=radio]){width:100%}
 .dlg input.num{width:160px}
+.dlg.wide{width:min(560px,100%)}.dlg.wide .dlg-f{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line2);padding:14px 22px}.dlg.wide .btn:disabled{opacity:.4;cursor:default}
+.dlg textarea{width:100%;min-height:190px;resize:vertical;border:1px solid var(--line);background:#F6F7FA;border-radius:10px;padding:11px 13px;font:inherit;font-size:14px;line-height:1.7;color:var(--ink)}.dlg textarea:focus-visible{outline:none;background:#fff;border-color:var(--acc);box-shadow:0 0 0 3px rgba(59,91,255,.28)}
+.bk-l{display:grid;gap:12px;font-size:13.5px}.bk-l:empty{display:none}.bk-l b.t{display:block;margin-bottom:5px}.bk-l ul{margin:0;padding:0;list-style:none;display:grid;gap:3px}.bk-l li{display:flex;justify-content:space-between;gap:14px}.bk-l li span:last-child{white-space:nowrap}
 .opts{display:flex;gap:8px;flex-wrap:wrap}
 .opt{cursor:pointer;position:relative}
 .opt input{position:absolute;opacity:0;pointer-events:none}
@@ -1057,6 +1060,51 @@ m.name=name;m.serve=SERVE[md.serve]?md.serve:'both'}
 else{const m={id:uid(),name,price,serve:SERVE[md.serve]?md.serve:'both',recipe:[]};S.menus.push(m);UI.menuSel=m.id}
 save();closeMenuModal();render();
 }
+/* ---- 메뉴판 붙여넣기: 한 줄에 '메뉴 이름 가격' 하나씩. 띄어쓰기만 다른 이름은 같은 메뉴로 본다 ---- */
+const nameKey=t=>String(t).replace(/\s+/g,'').toLowerCase();
+function parseMenus(text){
+const add=[],chg=[],same=[],bad=[],dup=[],seen=new Set();
+String(text).split(/\r?\n/).forEach(l=>{
+const t=l.replace(/[\u00a0\t]+/g,' ').trim();if(!t)return;
+const x=t.match(/^(.*?[^\s:·.…,\-])[\s:·.…,\-]*\s(?:₩|\\)?\s*(\d{1,3}(?:,\d{3})+|\d+)\s*원?$/);
+if(!x){bad.push(t);return}
+const name=x[1].trim(),price=Number(x[2].replace(/,/g,'')),k=nameKey(name);
+if(seen.has(k)){dup.push(t);return}seen.add(k);
+const m=S.menus.find(m=>nameKey(m.name)===k);
+if(!m)add.push({name,price});else if(N(m.price)!==price)chg.push({m,name:m.name,old:N(m.price),price});else same.push({name:m.name,price})});
+return {add,chg,same,bad,dup}}
+function openBulk(){
+UI.modal={id:null,serve:'both',bulk:true};
+document.getElementById('modal').innerHTML=`<div class="ov"><div class="dlg wide" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+<div class="dlg-h"><h2 id="dlgT">메뉴판 붙여넣기</h2><button class="ic" title="닫기" aria-label="닫기" onclick="closeMenuModal()">✕</button></div>
+<div class="dlg-b"><label class="fld"><span>한 줄에 메뉴 이름과 가격을 하나씩</span><textarea id="bkT" spellcheck="false" placeholder="김치찌개 9,000&#10;공기밥 1,000" oninput="bulkPreview()"></textarea></label>
+<div class="fld"><span>새 메뉴의 판매 시간</span><div class="opts">${Object.entries(SERVE).map(([k,l])=>`<label class="opt"><input type="radio" name="mserve" value="${k}" ${k==='both'?'checked':''} onchange="UI.modal.serve='${k}'"><span class="o-${k}">${l}</span></label>`).join('')}</div></div>
+<label class="fld" id="bkF" hidden><span>바뀐 가격 적용 시작일</span><input id="bkD" type="date" max="${today()}" value="${today()}" style="width:170px"></label>
+<div id="bkP" class="bk-l" aria-live="polite"></div><div id="mErr" class="err" role="alert"></div></div>
+<div class="dlg-f"><span style="flex:1"></span><button class="btn s" onclick="closeMenuModal()">취소</button><button class="btn p" id="mSave" onclick="saveBulk()" disabled>등록</button></div></div></div>`;
+document.addEventListener('keydown',modalKey);document.getElementById('bkT').focus();
+}
+function bulkPreview(){
+const r=parseMenus(document.getElementById('bkT').value),b=document.getElementById('mSave'),li=(a,f)=>`<ul>${a.map(f).join('')}</ul>`;
+document.getElementById('bkF').hidden=!r.chg.length;document.getElementById('mErr').textContent='';
+b.disabled=!(r.add.length+r.chg.length);b.textContent=[r.add.length&&`${r.add.length}개 등록`,r.chg.length&&`${r.chg.length}개 가격 변경`].filter(Boolean).join(' · ')||'등록';
+document.getElementById('bkP').innerHTML=(r.bad.length?`<div class="neg"><b class="t">읽지 못한 줄 ${r.bad.length}개 (이름 뒤에 가격을 적어 주세요)</b>${li(r.bad,t=>`<li><span>${esc(t)}</span></li>`)}</div>`:'')+
+(r.dup.length?`<div class="neg"><b class="t">이름이 겹쳐서 넣지 않는 줄 ${r.dup.length}개</b>${li(r.dup,t=>`<li><span>${esc(t)}</span></li>`)}</div>`:'')+
+(r.chg.length?`<div><b class="t">가격이 바뀌는 메뉴 ${r.chg.length}개</b>${li(r.chg,x=>`<li><span>${esc(x.name)}</span><span>${won(x.old)} → <b>${won(x.price)}</b></span></li>`)}</div>`:'')+
+(r.add.length?`<div><b class="t">새로 등록하는 메뉴 ${r.add.length}개</b>${li(r.add,x=>`<li><span>${esc(x.name)}</span><span>${won(x.price)}</span></li>`)}</div>`:'')+
+(r.same.length?`<div class="mute">이미 같은 가격으로 있는 메뉴 ${r.same.length}개: ${r.same.map(x=>esc(x.name)).join(', ')}</div>`:'');
+}
+function saveBulk(){
+const md=UI.modal;if(!md||!md.bulk||!see('rev'))return;
+const r=parseMenus(document.getElementById('bkT').value),from=document.getElementById('bkD').value||today();
+if(!(r.add.length+r.chg.length))return;
+if(r.chg.length&&from>today()){document.getElementById('mErr').textContent='적용 시작일은 오늘까지의 날짜로 입력하세요.';return}
+const undo=undoAct();let n=0;
+r.chg.forEach(x=>{n+=changeMenuPrice(x.m,x.price,from)});
+r.add.forEach(x=>S.menus.push({id:uid(),name:x.name,price:x.price,serve:SERVE[md.serve]?md.serve:'both',recipe:[]}));
+setToast([r.add.length&&`메뉴 ${r.add.length}개를 등록했습니다.`,r.chg.length&&`${r.chg.length}개의 가격을 바꿨습니다.`,n&&`이미 입력한 기록 ${n}건도 새 가격으로 바꿨습니다.`].filter(Boolean).join(' '),[undo]);
+save();closeMenuModal();render();
+}
 function deleteFromModal(){const id=UI.modal&&UI.modal.id;if(!id)return;if(delMenu(id))closeMenuModal()}
 function delMenu(id){
 const m=S.menus.find(x=>x.id===id),cnt=entries().filter(e=>e.mid===id).length;
@@ -1109,7 +1157,7 @@ const body=!S.menus.length?'<div class="empty">등록된 메뉴가 없습니다.
 :!list.length?`<div class="empty">‘${SERVE[serve]}’에 파는 메뉴가 없습니다.</div>`
 :`<div class="tbl"><table class="tight"><tr><th>메뉴명</th><th style="text-align:center">판매 시간</th>${R?'<th>판매가</th>':''}${C?'<th>1인분 원가</th>':''}${R&&C?'<th>원가율</th>':''}<th></th></tr>${rows}</table></div>`;
 return head('메뉴','등록한 메뉴를 한눈에 확인하는 미리보기입니다. 등록과 수정은 팝업 창에서 합니다. 여기 등록한 내용이 다른 모든 화면의 기준이 됩니다.',
-'<button class="btn p" onclick="openMenuModal()">＋ 메뉴 등록</button>')+
+(see('rev')?'<div class="grp2"><button class="btn s" onclick="openBulk()">메뉴판 붙여넣기</button> <button class="btn p" onclick="openMenuModal()">＋ 메뉴 등록</button></div>':'<button class="btn p" onclick="openMenuModal()">＋ 메뉴 등록</button>'))+
 `<div class="card">
 ${menuControls(false)}
 ${body}
