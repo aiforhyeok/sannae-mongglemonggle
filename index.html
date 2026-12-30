@@ -188,6 +188,7 @@ details[open]>summary::before{transform:rotate(90deg)}
 .dlg .fld>span{font-size:12.5px}
 .dlg input:not([type=radio]){width:100%}
 .dlg input.num{width:160px}
+.rs-l{margin:0;padding:12px 14px 12px 32px;background:#FFF5F5;border-radius:10px;line-height:1.85}.rs-l b{color:var(--neg)}
 .dlg.wide{width:min(560px,100%)}.dlg.wide .dlg-f{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line2);padding:14px 22px}.dlg.wide .btn:disabled{opacity:.4;cursor:default}
 .dlg textarea{width:100%;min-height:190px;resize:vertical;border:1px solid var(--line);background:#F6F7FA;border-radius:10px;padding:11px 13px;font:inherit;font-size:14px;line-height:1.7;color:var(--ink)}.dlg textarea:focus-visible{outline:none;background:#fff;border-color:var(--acc);box-shadow:0 0 0 3px rgba(59,91,255,.28)}
 .bk-l{display:grid;gap:12px;font-size:13.5px}.bk-l:empty{display:none}.bk-l b.t{display:block;margin-bottom:5px}.bk-l ul{margin:0;padding:0;list-style:none;display:grid;gap:3px}.bk-l li{display:flex;justify-content:space-between;gap:14px}.bk-l li span:last-child{white-space:nowrap}
@@ -585,14 +586,16 @@ document.removeEventListener('keydown',modalKey);document.addEventListener('keyd
 }
 function clearSample(){
 if(!PERM.admin)return;
-resetDlg('백업을 저장할까요?','<p style="margin:0">초기화하기 전에 지금 데이터를 백업 파일로 저장할 수 있습니다. 파일이 있으면 나중에 ‘백업 불러오기’로 되돌릴 수 있습니다.</p>',
+resetDlg('백업을 저장할까요?','<p style="margin:0">초기화하기 전에 지금 데이터를 백업 파일로 저장할 수 있습니다.<br>파일이 있으면 나중에 ‘백업 불러오기’로 되돌릴 수 있습니다.</p>',
 '<button class="btn s" onclick="resetAsk(false)">아니오</button><button class="btn p" id="rsA" onclick="resetAsk(true)">저장</button>');
 document.getElementById('rsA').focus();
 }
 function resetAsk(bk){
 if(!PERM.admin||!UI.modal||!UI.modal.reset)return;
 if(bk)exportData();
-resetDlg('정말 초기화할까요?',`<p style="margin:0">메뉴 ${S.menus.length}개, 판매기록 ${Object.keys(S.sales).length}건, 재료 ${S.ingredients.length}개, 재고, 구매 기록, 비용과 직원 정보가 <b class="neg">모두 지워집니다.</b></p><p class="mute small" style="margin:0">${bk?'백업 파일을 내려받았습니다. 다운로드 폴더에 있는지 확인한 뒤 진행하세요.':'백업을 저장하지 않았습니다. 지운 데이터는 되찾을 수 없습니다.'} 로그인 계정과 메뉴 권한은 그대로 남습니다.</p>`,
+const st=S.settings,cost=st.items.filter(i=>i.kind!=='labor'&&(N(i.value)>0||Object.values(S.monthly).some(m=>N((m.items||{})[i.id])>0))).length;
+const L=[['메뉴',S.menus.length],['메뉴별 재료 구성',S.menus.filter(m=>m.recipe.length).length],['판매기록',Object.keys(S.sales).length],['재료',S.ingredients.length],['재고',Object.keys(S.stock).length],['구매 기록',S.prices.length],['비용 항목',cost],['직원',(st.staff||[]).length]].filter(x=>x[1]);
+resetDlg('정말 초기화할까요?',`<p style="margin:0">아래 정보가 모두 사라집니다.</p><ul class="rs-l">${L.map(([n,c])=>`<li>${n} <b>${fn(c)}건</b></li>`).join('')}<li>영업 요일·세금·목표 설정</li></ul><p class="mute small" style="margin:0">${bk?'백업 파일을 내려받았습니다. 다운로드 폴더에 있는지 확인한 뒤 진행하세요.':'백업을 저장하지 않았습니다. 지운 데이터는 되찾을 수 없습니다.'}<br>로그인 계정과 메뉴 권한은 그대로 남습니다.</p>`,
 '<button class="btn s" id="rsC" onclick="closeMenuModal()">취소</button><button class="btn danger" style="border:1px solid #F5B5B7" onclick="resetAll()">초기화</button>');
 document.getElementById('rsC').focus();
 }
