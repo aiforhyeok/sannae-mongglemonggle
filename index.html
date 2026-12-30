@@ -578,10 +578,11 @@ if(!PERM.admin)return '';let d='';try{d=localStorage.getItem(BACKUP_KEY)||''}cat
 const n=d?Math.round((new Date(today())-new Date(d))/864e5):null,late=Object.keys(S.sales).length>0&&(n===null||n>14);
 return `<span class="bk ${late?'late':''}">${n===null?'아직 백업한 적이 없습니다':n<=0?'오늘 백업했습니다':`마지막 백업 ${n}일 전`}</span>`}
 function clearSample(){
-if(!confirm(`지금 입력된 데이터를 모두 지우고 새로 시작할까요?\n직접 입력한 것도 함께 지워집니다.\n\n판매기록 ${Object.keys(S.sales).length}건 · 재료 ${S.ingredients.length}개 · 구매 기록 ${S.prices.length}건 · 비용 금액\n\n메뉴 이름 ${S.menus.length}개만 남습니다.`))return;
-undoable('데이터를 모두 지웠습니다.');
+if(!PERM.admin)return;
+if(!confirm(`데이터를 비우고 새로 시작할까요?\n\n지우는 것: 판매기록 ${Object.keys(S.sales).length}건, 재료 ${S.ingredients.length}개와 메뉴별 재료, 재고, 구매 기록 ${S.prices.length}건, 비용과 급여 금액\n남는 것: 메뉴 ${S.menus.length}개의 이름·지금 가격·판매 시간, 영업 요일, 직원 이름, 로그인 계정\n\n지우기 전에 지금 데이터를 백업 파일로 내려받습니다.`))return;
+exportData();undoable('데이터를 비웠습니다. 메뉴와 가격은 그대로입니다.');
 S=migrate({sample:false,settings:{...S.settings,...taxFor(curMonth()),law:{...S.settings.law,...carry(curMonth(),'law')},items:S.settings.items.map(i=>({...i,value:0})),staff:(S.settings.staff||[]).map(s=>({...s,wage:0}))},ingredients:[],
-menus:S.menus.map(m=>({id:m.id,name:m.name,price:0,serve:serveOf(m),recipe:[]})),sales:{},monthly:{},stock:{},prices:[],removed:{},goal:{target:S.goal?S.goal.target:5000000},openExtra:{},openOff:{}});
+menus:S.menus.map(m=>({id:m.id,name:m.name,price:N(m.price),serve:serveOf(m),recipe:[],...(m.ord?{ord:m.ord}:{})})),sales:{},monthly:{},stock:{},prices:[],removed:{},goal:{target:S.goal?S.goal.target:5000000},openExtra:{},openOff:{}});
 save();render();
 }
 function hideSample(){S.sample=false;save();render()}
@@ -591,7 +592,7 @@ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{typ
 function banners(){
 return (saveErr?`<div class="sample bad"><span>⚠️ <b>방금 바꾼 내용이 저장되지 않았습니다.</b> ${CLOUD?'서버가 저장을 거절했습니다. 다시 로그인해 보고, 계속되면':'브라우저 저장공간이 가득 찼거나 막혀 있습니다.'} 창을 닫기 전에 백업 파일로 보관하세요.</span><span class="btns"><button class="btn s xs" onclick="exportData()">백업 저장</button></span></div>`:'')+
 (loadErr?`<div class="sample bad"><span>⚠️ <b>저장된 데이터를 읽지 못해 빈 화면으로 시작했습니다.</b> 원래 데이터는 지우지 않고 따로 보관해 두었습니다. 백업 파일이 있으면 “백업 불러오기”로 되살리세요.</span><span class="btns"><button class="btn s xs" onclick="saveBroken()">원본 내려받기</button><button class="btn s xs" onclick="loadErr=false;render()">닫기</button></span></div>`:'')+
-(S.sample&&PERM.admin?`<div class="sample"><span>⚠️ 화면 확인용 <b>예시 데이터</b>가 들어 있습니다. 직접 입력한 데이터로 쓰고 있다면 안내만 끄세요.</span><span class="btns"><button class="btn s xs" onclick="hideSample()">안내 끄기</button><button class="btn s xs" onclick="clearSample()">모두 지우고 새로 시작</button></span></div>`:'')}
+(S.sample&&PERM.admin?`<div class="sample"><span>⚠️ 화면 확인용 <b>예시 데이터</b>가 들어 있습니다. 직접 입력한 데이터로 쓰고 있다면 안내만 끄세요.</span><span class="btns"><button class="btn s xs" onclick="hideSample()">안내 끄기</button><button class="btn s xs" onclick="clearSample()">비우고 새로 시작</button></span></div>`:'')}
 function exportData(){
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));
 a.download=`store-backup-${today()}.json`;a.click();
@@ -2217,7 +2218,8 @@ ${u.off?'<p class="mute small" style="margin:0">로그인할 수 없는 상태�
 <div class="ub">${GROUPS.filter(([,ks])=>!ks.includes('users')).map(([g,ks])=>`<div><span class="sub">${g}</span><div>${ks.map(k=>{const b=bl.includes(k),l=ac.locked.includes(k);return `<button class="uc ${b?'no':l?'lk':''}" aria-pressed="${b}" title="${b?'눌러서 허용':l?names(MUST[k].filter(x=>!ac.info[x]),KINDS)+' 정보가 숨겨져 볼 내용이 없습니다':'눌러서 접근 불가로 지정'}" onclick="toggleBlock('${u.uid}','${k}')">${b?'접근 불가':l?'함께 막힘':'허용'}<b>${LABEL[k]}</b></button>`}).join('')}</div></div>`).join('')}</div>
 <div class="ui"><span class="sub">이 계정에 보이는 정보</span><div>${Object.keys(KINDS).map(k=>{const v=ac.info[k],o=(u.over||{})[k]!==undefined;return `<button class="uc ${v?'':'no'}" aria-pressed="${!v}" title="눌러서 ${v?'숨기기':'보이기'}" onclick="toggleInfo('${u.uid}','${k}')">${v?'보임':'숨김'}${o?' · 직접 지정':''}<b>${KINDS[k]}</b><small>${o?'누르면 자동으로 돌아갑니다':ac.why[k].length?`${ac.why[k].slice(0,2).map(t=>LABEL[t]).join(', ')}${ac.why[k].length>2?` 외 ${ac.why[k].length-2}개를`:josa(LABEL[ac.why[k][ac.why[k].length-1]],'을','를')} 막아서`:'막은 메뉴 없음'}</small></button>`}).join('')}</div></div>
 ${n?`<details style="margin-top:14px"><summary class="small" style="cursor:pointer;font-weight:650">화면별로 보이는 내용 (${n}개)</summary><div class="small" style="margin-top:8px;display:grid;gap:5px">${UTABS().filter(([k])=>ac.open.includes(k)).map(([k,l])=>`<div><b>${l}</b> <span class="mute">${SEEN[k](ac.info).filter(Boolean).join(' · ')}</span></div>`).join('')}</div></details>`:'<p class="small neg" style="margin:14px 0 0">볼 수 있는 메뉴가 없어 로그인해도 빈 화면만 나옵니다.</p>'}`}</div>`}).join('')||'<div class="card"><div class="empty">아직 추가한 계정이 없습니다. 위에서 직원이나 가족의 계정을 만드세요.</div></div>'}
-<p class="mute small" style="margin:4px 4px 0">메뉴를 누르면 ‘허용’과 ‘접근 불가’가 바뀝니다. 막은 메뉴의 대표 정보는 다른 화면에서도 사라지고 서버에서 전달되지 않습니다. 꼭 필요한 정보는 ‘보이는 정보’에서 직접 켤 수 있습니다. 재고 관리를 허용한 계정에는 재고 계산에 쓰는 판매 수량과 레시피가 화면에는 나오지 않아도 기기로 전달됩니다.</p>`;
+<p class="mute small" style="margin:4px 4px 0">메뉴를 누르면 ‘허용’과 ‘접근 불가’가 바뀝니다. 막은 메뉴의 대표 정보는 다른 화면에서도 사라지고 서버에서 전달되지 않습니다. 꼭 필요한 정보는 ‘보이는 정보’에서 직접 켤 수 있습니다. 재고 관리를 허용한 계정에는 재고 계산에 쓰는 판매 수량과 레시피가 화면에는 나오지 않아도 기기로 전달됩니다.</p><div class="card" style="margin-top:22px"><div class="card-h"><h2>데이터 초기화</h2><button class="btn danger" style="border:1px solid #F5B5B7" onclick="clearSample()">초기화</button></div>
+<p class="mute small" style="margin:0">판매기록, 재료, 재고, 구매 기록, 비용과 급여 금액을 비웁니다. 메뉴의 이름·가격·판매 시간과 로그인 계정은 남습니다. 누르면 무엇이 지워지는지 먼저 보여 주고, 지우기 전에 백업 파일을 내려받습니다.</p></div>`;
 }
 /* ---- 새로고침 ----
 화면을 떠날 때 시각(AWAY)과 보던 화면(VIEW)을 이 창에만 적어 둔다(sessionStorage). 1분 안에 같은 창에서 다시 열리면 새로고침으로 보고 로그인과 화면을 이어 간다.
