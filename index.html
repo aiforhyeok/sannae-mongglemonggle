@@ -143,6 +143,14 @@ input.num{text-align:right;width:124px}input.sm{width:78px}
 .ex dt:first-of-type,.ex dt:first-of-type+dd{border-top:0;padding-top:0}.ex h3{grid-column:1/-1;margin:20px 0 8px;font-size:14px;font-weight:700;color:var(--ink)}.ex h3:first-child{margin-top:0}.ex h3+dt,.ex h3+dt+dd,.ex h3+dt:first-of-type,.ex h3+dt:first-of-type+dd{border-top:1px solid var(--line);padding-top:9px}
 .ex b{color:var(--ink);font-weight:650}
 @container app (max-width:560px){.ex{grid-template-columns:minmax(0,1fr)}.ex dt{max-width:none;padding-bottom:0}.ex dd{border-top:0!important;padding-top:2px!important}}
+/* ? 안내창: 올리면 뜨고(:hover), 누르면 고정(.on), 바깥을 누르거나 Esc로 닫힌다 */
+.card-r{display:flex;align-items:center;gap:10px}
+.help{position:relative;display:inline-flex}.help>button{width:26px;height:26px;padding:0;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--mute);font-size:13px;font-weight:700;line-height:1;cursor:pointer}
+.help.on>button{background:var(--acc);border-color:var(--acc);color:#fff}
+.pop{display:none;position:absolute;right:0;top:100%;padding-top:8px;z-index:12;width:min(620px,calc(100cqw - 44px))}.pop.up{top:auto;bottom:100%;padding:0 0 8px}
+.pop>div{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(15,23,40,.16);padding:18px 20px;overflow:auto;overscroll-behavior:contain;max-height:420px;box-sizing:border-box;text-align:left}
+.pop .ex{margin:0}.help.on .pop{display:block}
+@media(hover:hover){.help:hover .pop{display:block}.help:not(.on):hover>button{border-color:var(--acc);color:var(--acc)}}
 p.ln{line-height:1.75}.tip.ln{line-height:1.75}
 .mute{color:var(--mute)}.small{font-size:12.5px}.pos{color:var(--pos)}.neg{color:var(--neg)}
 .tag{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:650;white-space:nowrap;vertical-align:middle}
@@ -986,7 +994,7 @@ return `<div class="lc-wrap"><div class="lc-main" id="lcMain">${chartBox('lc',w=
 /* 새로고침해도 보던 탭에 머문다: 마지막 탭을 localStorage에 기억해 두고, 없거나 지금 없는 탭이면 '메뉴'로 시작 */
 const TAB_KEY='store-pnl-tab';
 let tab=(()=>{try{const t=localStorage.getItem(TAB_KEY);return t&&['master','menus','ings','sales','trend','stock','price','set','pnl','cmp','goal'].includes(t)?t:'master'}catch(e){return 'master'}})();
-const UI={pnl:{src:'manual',rev:'15000000',month:'',qty:{}},sale:{date:today(),mode:'day'},trend:{unit:'week',range:90},menuSel:null,
+const UI={help:{on:false,up:false,max:420},pnl:{src:'manual',rev:'15000000',month:'',qty:{}},sale:{date:today(),mode:'day'},trend:{unit:'week',range:90},menuSel:null,
 msort:{key:'order',dir:'asc',serve:'all'}};
 UI.trend.serve='all';UI.set={ym:curMonth()};UI.goal={ym:curMonth(),days:0,laborDelta:0};UI.stock={f:'all'};UI.cmp={a:curMonth(),b:shiftMonth(curMonth(),-1),year:+curMonth().slice(0,4)};UI.price={sel:null,range:180,err:'',form:{ingId:'',vendor:'',price:'',qty:'',date:'',apply:true}};UI.ingSel=null;UI.alt={};
 const TABS=[['master','메뉴'],['menus','메뉴별 재료/원가'],['ings','재료/구매처'],['sales','판매 입력'],['trend','판매추이/분석'],['stock','재고 관리'],['price','재료 가격 변동'],['set','비용/세금 설정'],['pnl','손익 계산'],['cmp','월별 비교'],['goal','목표 역산'],['users','계정 관리']];
@@ -1551,6 +1559,43 @@ it.kind='labor';if(!(S.settings.staff||[]).length)S.settings.staff=sampleStaff(t
 }
 /* 설명 목록: [[제목, 줄1, 줄2, …], …]. 제목만 있는 문자열은 묶음 제목 */
 const exList=(rows,style='')=>`<dl class="ex"${style?` style="${style}"`:''}>${rows.map(r=>typeof r==='string'?`<h3>${r}</h3>`:`<dt>${r[0]}</dt><dd>${r.slice(1).filter(Boolean).map(x=>`<span>${x}</span>`).join('')}</dd>`).join('')}</dl>`;
+/* ? 안내창. 고정 여부와 위치는 UI.help에 두어, 저장·동기화로 화면을 다시 그려도 그대로 떠 있게 한다 */
+const helpBox=(label,body)=>{const h=UI.help;return `<div class="help ${h.on?'on':''}" onmouseenter="helpFit(this)"><button type="button" aria-label="${label}" aria-expanded="${h.on}" onclick="helpPin(this.parentNode)">?</button><div class="pop ${h.up?'up':''}"><div role="region" aria-label="${label}" tabindex="-1" style="max-height:${h.max}px">${body}</div></div></div>`};
+function helpFit(el){ // 화면 안에 다 들어오도록 넓은 쪽(아래/위)에 띄우고 높이를 맞춘다
+if(UI.help.on)return;
+const r=el.getBoundingClientRect(),dn=innerHeight-r.bottom-20,up=r.top-20,u=dn<380&&up>dn,h=UI.help;h.up=u;h.max=Math.max(180,Math.min(640,Math.round(u?up:dn)));
+const p=el.querySelector('.pop');p.classList.toggle('up',u);p.firstElementChild.style.maxHeight=h.max+'px';
+}
+function helpPin(el){helpFit(el);helpSet(!UI.help.on)}
+function helpSet(on){UI.help.on=on;document.querySelectorAll('.help').forEach(e=>{e.classList.toggle('on',on);e.firstElementChild.setAttribute('aria-expanded',on)})}
+let HELP_IN=false; /* 안내창 안에서 누르기 시작했는지: 글자를 끌어 고르다 밖에서 떼도 닫히지 않게 */
+if(typeof document!=='undefined'&&document.addEventListener){
+const inHelp=e=>!!(e.target.closest&&e.target.closest('.help'));
+document.addEventListener('pointerdown',e=>{HELP_IN=inHelp(e);if(UI.help.on&&!HELP_IN&&e.pointerType!=='touch')helpSet(false)},true);
+document.addEventListener('pointerup',e=>{if(UI.help.on&&!HELP_IN&&e.pointerType==='touch')helpSet(false)},true); /* 터치는 뗄 때 닫는다. 화면을 미는 동작으로는 닫히지 않는다 */
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&UI.help.on)helpSet(false)});
+}
+/* 세금 카드에 지금 보이는 칸만, 보이는 순서대로 설명한다 */
+function taxHelp(st){
+const g=st.taxType==='general',s=st.taxType==='simple',f=st.taxType==='flat';
+return exList(['부가세',
+['부가세 유형','사업자등록증에 적힌 과세 유형을 고릅니다.','<b>일반과세자</b>: 받은 부가세에서 낸 부가세와 공제를 뺍니다.','<b>간이과세자</b>: 매출에 낮은 비율을 곱합니다. 연 매출 1억 400만 원 미만이 대상입니다.','<b>단순 퍼센티지</b>: 세무사에게 들은 비율을 매출에 바로 곱합니다.','<b>계산 안 함</b>: 부가세를 0원으로 둡니다.'],
+f&&['부가세 (매출 대비)','매출의 몇 %를 부가세로 잡을지 직접 정합니다.'],
+['부가세율','현재 10%입니다. 세법이 바뀌지 않으면 그대로 두세요.',(f||st.taxType==='none')&&'지금 고른 유형에서는 쓰이지 않습니다.'],
+g&&['재료비 중 과세 재료','전체 재료비에서 부가세가 붙는 재료의 비율입니다.','예: 햄, 소스, 라면, 음료, 주류','산 금액의 10/110을 부가세에서 뺍니다.'],
+g&&['재료비 중 면세 재료','전체 재료비에서 부가세가 없는 재료의 비율입니다.','예: 고기, 채소, 쌀, 두부, 김치','음식점은 산 금액의 9/109를 부가세에서 뺍니다(2028년 말까지).','이 공제의 이름은 의제매입세액공제입니다.'],
+g&&['두 비율을 정할 때','세금계산서·계산서·카드 영수증이 있는 구입만 넣으세요.','증빙 없이 산 재료가 있으면 두 비율의 합이 100%보다 작아집니다.'],
+s&&['업종별 부가가치율','업종마다 정해진 비율입니다. 음식점업은 15%입니다.','매출 × 15% × 10%가 공제 전 부가세입니다.'],
+(g||s)&&['매출 중 카드·<br>현금영수증','전체 매출에서 카드와 현금영수증으로 받은 비율입니다.','이 매출의 1.3%를 부가세에서 뺍니다(연 1,000만 원까지, 2027년 말까지).','2028년부터는 1.0%(연 500만 원까지)로 자동으로 바뀝니다.'],
+g&&['그 밖의 공제 (월)','위 칸에 없는 공제를 한 달 금액으로 넣습니다. 없으면 0으로 두세요.'],
+g&&['세금계산서를 받는 비용','누른 비용은 금액의 10/110을 부가세에서 뺍니다.','세금계산서나 사업자 카드 영수증을 받는 것만 누르세요.','수도요금은 면세이고, 건물주가 세금계산서를 주지 않는 월세도 해당되지 않습니다.'],
+g&&['계산 순서','매출 × 10/110','− 과세 재료와 세금계산서를 받는 비용 × 10/110','− 면세 재료 × 9/109','− 카드·현금영수증 매출 × 1.3%','− 그 밖의 공제'],
+s&&['계산 순서','매출 × 부가가치율 × 10%','− 카드·현금영수증 매출 × 1.3%'],
+'소득세',
+['소득세 계산 방식','<b>누진세율</b>: 그 달 세전 이익이 1년 내내 같다고 보고 종합소득세 기본세율(6~45%)로 계산합니다. 그 세금의 10%인 지방소득세도 더합니다.','<b>단일 비율</b>: 세전 이익에 직접 정한 비율을 곱합니다.'],
+st.incomeMode==='prog'?['연 소득공제 합계','세금을 매기기 전에 이익에서 빼 주는 금액입니다. 클수록 소득세가 줄어듭니다.','본인 기본공제 150만 원에 부양가족 공제, 국민연금 납부액 등을 더해 넣으세요.']:['소득세 실효세율','세전 이익의 몇 %를 소득세(지방소득세 포함)로 잡을지 정합니다.'],
+['알아 두세요','다른 소득과 세액공제는 반영하지 않은 추정치입니다.','실제 세금은 세무사나 홈택스 모의계산으로 확인하세요.']].filter(Boolean));
+}
 function viewSet(){
 const ym=UI.set.ym,eff=settingsFor(ym),st=eff,law=eff.law,mw=minWageFor(ym);
 const snap=S.monthly[ym],src=eff.fromMonth;
@@ -1618,7 +1663,7 @@ const chip=(d,fn,l)=>`<span class="tag t-gray" style="margin:0 6px 6px 0;padding
 return (ex.length||of.length||sold.length)?`<div style="margin-top:12px">${sold.length?`<div class="sub" style="margin-bottom:6px">판매 기록이 있는 휴무 요일 (자동으로 영업일 처리)</div><div>${sold.map(d=>`<span class="tag t-both" style="margin:0 6px 6px 0;padding:4px 10px">${d} (${DOW[dowOf(d)]})</span>`).join('')}</div>`:''}
 ${ex.length?`<div class="sub" style="margin:8px 0 6px">단발 영업 표시</div><div>${ex.map(d=>chip(d,'delExtra','단발')).join('')}</div>`:''}
 ${of.length?`<div class="sub" style="margin:8px 0 6px">휴무 표시</div><div>${of.map(d=>chip(d,'delOff','휴무')).join('')}</div>`:''}</div>`:''})()}</div>
-<div class="card"><div class="card-h"><h2>세금</h2><span class="sub">바꾸면 ${ym}부터 적용됩니다</span></div>
+<div class="card"><div class="card-h"><h2>세금</h2><div class="card-r"><span class="sub">바꾸면 ${ym}부터 적용됩니다</span>${helpBox('세금 항목 설명',taxHelp(st))}</div></div>
 <div class="fields"><label class="fld"><span>부가세 유형</span><select onchange="setS('taxType',this.value)">
 <option value="general" ${st.taxType==='general'?'selected':''}>일반과세자</option><option value="simple" ${st.taxType==='simple'?'selected':''}>간이과세자</option><option value="flat" ${st.taxType==='flat'?'selected':''}>단순 퍼센티지(매출 대비)</option><option value="none" ${st.taxType==='none'?'selected':''}>계산 안 함</option></select></label>
 ${st.taxType==='flat'?`<label class="fld"><span>부가세 (매출 대비)</span><div class="unit"><input class="num sm" value="${st.vatFlat}" onchange="setS('vatFlat',this.value)"><em>%</em></div></label>`:''}
@@ -1635,19 +1680,7 @@ ${simpleWarn}
 <div class="fields" style="margin-top:18px"><label class="fld"><span>소득세 계산 방식</span><select onchange="setS('incomeMode',this.value)"><option value="prog" ${st.incomeMode==='prog'?'selected':''}>누진세율 (1년 치로 환산)</option><option value="flat" ${st.incomeMode!=='prog'?'selected':''}>단일 비율</option></select></label>
 ${st.incomeMode==='prog'?`<label class="fld"><span>연 소득공제 합계</span><div class="unit"><input class="num" value="${fn(N(st.incomeDeduct))}" onchange="setS('incomeDeduct',this.value)"><em>원</em></div></label>`
 :`<label class="fld"><span>소득세 실효세율 (세전 이익 기준)</span><div class="unit"><input class="num sm" value="${st.incomeTaxRate}" onchange="setS('incomeTaxRate',this.value)"><em>%</em></div></label>`}</div>
-${taxCompare}
-${exList(['부가세',
-['일반과세자','매출 × 10/110','− 과세 매입(과세 재료 + 세금계산서를 받는 비용) × 10/110','− 면세 재료 × 9/109','− 카드·현금영수증 매출 × 1.3% (연 1,000만 원까지)'],
-['간이과세자','매출 × 부가가치율 × 10%','− 카드·현금영수증 매출 × 1.3% (연 1,000만 원까지)'],
-['단순 퍼센티지','세무사에게 들은 실효 부가세 비율 등을 매출 대비 %로 직접 넣습니다.'],
-['과세 재료','햄·소스·라면·음료·주류처럼 부가세가 붙는 것'],
-['면세 재료','고기·채소·쌀·두부·김치처럼 부가세가 없는 것','음식점은 의제매입세액공제로 일부를 돌려받습니다.'],
-['넣을 수 있는 구입','세금계산서·계산서·카드 영수증이 있는 것만'],
-['공제 기한','카드·현금영수증 1.3%: 2027년 말까지','면세 재료 9/109: 2028년 말까지'],
-'소득세',
-['누진세율','그 달 세전 이익이 1년 내내 같다고 보고 계산한 추정치입니다.','종합소득세 기본세율(6~45%)로 계산하고, 그 세금의 10%인 지방소득세를 더합니다.'],
-['연 소득공제','본인 기본공제 150만 원, 부양가족 공제, 국민연금 납부액 등을 더해 넣으세요.'],
-['반영하지 않은 것','다른 소득과 세액공제','실제 세금은 세무사나 홈택스 모의계산으로 확인하세요.']],'margin-top:22px')}</div>
+${taxCompare}</div>
 <div class="card"><details><summary style="cursor:pointer;font-weight:700;font-size:16px">법정 요율 <span class="sub" style="font-weight:500">${ym} 적용 값 · 바꾸면 이 달부터 적용됩니다</span></summary>
 <div class="toolbar" style="margin:16px 0 0"><div class="grp2"><label>4대보험 계산 방식</label>${seg([['detail','항목별 요율'],['simple','단순 퍼센티지']],law.insMode==='simple'?'simple':'detail','setInsMode')}</div></div>
 ${law.insMode==='simple'?`<div class="fields" style="margin-top:12px"><label class="fld"><span>급여 대비 4대보험 합계 (사업주 부담)</span><div class="unit"><input class="num sm" value="${law.insSimple}" onchange="setLaw('insSimple',this.value)"><em>%</em></div></label></div>
