@@ -281,6 +281,7 @@ body:not(.locked) #login{display:none}
 .lg-l svg{width:58px}.lg-l h1{font-size:27px;margin-top:10px}
 .lg-r{place-items:start center;padding:26px 18px 40px}.lg-c{padding:28px 22px 26px}.lg-c h2{font-size:27px;margin-bottom:20px}
 }
+.lg-w{text-align:center;color:#5C6B60;font-weight:600;font-size:15px}
 #st{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#9AA5C2;padding:0 4px}#st:empty{display:none}
 #st i{width:7px;height:7px;border-radius:50%;background:#34D399;flex:none}#st.wait i{background:#F5B83D}#st.off i{background:#FF8E91}
 .ub{display:flex;flex-wrap:wrap;gap:14px 26px}.ub>div>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
@@ -2077,9 +2078,9 @@ async function loadFirebase(){
 if(FB)return FB;
 const u=n=>import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${n}.js`);
 const [a,au,fs]=await Promise.all([u('app'),u('auth'),u('firestore')]);
-const app=a.initializeApp(FIREBASE_CONFIG),mem={persistence:au.inMemoryPersistence};
-/* 로그인 상태를 어디에도 저장하지 않는다 → 새로 열거나 새로고침할 때마다 다시 로그인 */
-return FB={au,fs,auth:au.initializeAuth(app,mem),db:fs.getFirestore(app),newAuth:()=>au.initializeAuth(a.initializeApp(FIREBASE_CONFIG,'new'),mem)};
+const app=a.initializeApp(FIREBASE_CONFIG),ses={persistence:au.browserSessionPersistence},mem={persistence:au.inMemoryPersistence};
+/* 로그인 상태는 이 창(탭)에만 둔다 → 새로고침에는 남고, 창을 닫거나 새 창에서 열면 다시 로그인(아래 AWAY 설명) */
+return FB={au,fs,auth:au.initializeAuth(app,ses),db:fs.getFirestore(app),newAuth:()=>au.initializeAuth(a.initializeApp(FIREBASE_CONFIG,'new'),mem)};
 }
 const colOf=g=>g==='users'?FB.fs.collection(FB.db,'users'):FB.fs.collection(FB.db,'stores',g,'parts');
 const docOf=d=>FB.fs.doc(colOf(grpOf(d)),d.split('/')[1]);
@@ -2218,6 +2219,32 @@ ${u.off?'<p class="mute small" style="margin:0">로그인할 수 없는 상태�
 ${n?`<details style="margin-top:14px"><summary class="small" style="cursor:pointer;font-weight:650">화면별로 보이는 내용 (${n}개)</summary><div class="small" style="margin-top:8px;display:grid;gap:5px">${UTABS().filter(([k])=>ac.open.includes(k)).map(([k,l])=>`<div><b>${l}</b> <span class="mute">${SEEN[k](ac.info).filter(Boolean).join(' · ')}</span></div>`).join('')}</div></details>`:'<p class="small neg" style="margin:14px 0 0">볼 수 있는 메뉴가 없어 로그인해도 빈 화면만 나옵니다.</p>'}`}</div>`}).join('')||'<div class="card"><div class="empty">아직 추가한 계정이 없습니다. 위에서 직원이나 가족의 계정을 만드세요.</div></div>'}
 <p class="mute small" style="margin:4px 4px 0">메뉴를 누르면 ‘허용’과 ‘접근 불가’가 바뀝니다. 막은 메뉴의 대표 정보는 다른 화면에서도 사라지고 서버에서 전달되지 않습니다. 꼭 필요한 정보는 ‘보이는 정보’에서 직접 켤 수 있습니다. 재고 관리를 허용한 계정에는 재고 계산에 쓰는 판매 수량과 레시피가 화면에는 나오지 않아도 기기로 전달됩니다.</p>`;
 }
+/* ---- 새로고침 ----
+화면을 떠날 때 시각(AWAY)과 보던 화면(VIEW)을 이 창에만 적어 둔다(sessionStorage). 1분 안에 같은 창에서 다시 열리면 새로고침으로 보고 로그인과 화면을 이어 간다.
+창을 닫으면 지워지고, 닫은 창을 나중에 되살려도 1분이 지났으면 로그인부터 한다. 폰에서 다른 앱에 다녀오느라 브라우저가 화면을 다시 불러온 경우('h')는 자리 비움 시간(RELOCK_MIN)까지 이어 준다 */
+const AWAY='store-pnl-away',VIEW='store-pnl-view',VIEW_KEYS=['pnl','sale','trend','menuSel','msort','set','goal','stock','cmp','price','ingSel','alt','rhOpen','target'];
+let _gone=false,RESUMING=false;
+const forget=()=>{try{Object.keys(sessionStorage).forEach(k=>{if(k===AWAY||k===VIEW||/^firebase:/.test(k))sessionStorage.removeItem(k)})}catch(e){}};
+function markAway(k){if(!CLOUD||!(CL.ready||RESUMING))return;
+try{if(CL.ready){const ui={};VIEW_KEYS.forEach(x=>{if(UI[x]!==undefined)ui[x]=UI[x]});sessionStorage.setItem(VIEW,JSON.stringify({uid:FB.auth.currentUser.uid,tab,y:Math.round(scrollY),ui}))}
+sessionStorage.setItem(AWAY,k+Date.now())}catch(e){}}
+function backSoon(){let v='';try{v=sessionStorage.getItem(AWAY)||'';sessionStorage.removeItem(AWAY)}catch(e){}
+const t=Date.now()-Number(v.slice(1));return !!v&&t>=0&&t<({p:60000,h:RELOCK_MIN*60000}[v[0]]||0)}
+let RESUME=CLOUD&&backSoon();if(CLOUD&&!RESUME)forget();
+async function resume(){
+RESUMING=true;document.body.classList.add('locked');
+document.getElementById('login').innerHTML=`<div class="lg"><section class="lg-l">${LOGO}<h1>산내몽글몽글<br>매출 관리 시스템</h1></section><main class="lg-r"><div class="lg-c lg-w" role="status">보던 화면을 다시 불러오는 중…</div></main></div>`;
+try{
+const f=await loadFirebase();await f.auth.authStateReady();const u=f.auth.currentUser;if(!u)throw {code:'signed-out'};
+const m=u.email||'';await enter(m.endsWith('@'+ID_DOMAIN)?m.slice(0,-ID_DOMAIN.length-1):m);
+let v=null;try{v=JSON.parse(sessionStorage.getItem(VIEW))}catch(e){}
+if(v&&v.uid===u.uid){Object.entries(v.ui||{}).forEach(([k,x])=>{if(VIEW_KEYS.includes(k))UI[k]=x&&typeof x==='object'&&!Array.isArray(x)?{...UI[k],...x}:x});if(LABEL[v.tab]&&can(v.tab))tab=v.tab}
+RESUMING=false;startCloud();
+if(v&&v.uid===u.uid&&v.y){const go=()=>scrollTo(0,v.y);go();requestAnimationFrame(go)}
+}catch(e){
+RESUMING=false;console.error(e);stopCloud();if(FB&&FB.auth.currentUser)await FB.au.signOut(FB.auth).catch(()=>{});forget();
+showLogin(e&&e.code==='signed-out'?'':loginMsg(e));
+}}
 /* ---- 로그인 화면 ---- */
 /* 로그인 창은 항상 빈칸으로 시작한다: 아이디를 기기에 남기지 않고, 예전 버전이 남긴 것도 지운다 */
 /* ADM_KEY: 이 기기의 마지막 로그인이 대표 관리자였으면 '1'(누구인지는 남기지 않는다). 다음에는 권한 확인과 데이터 받기를 동시에 시작한다. 무엇을 볼 수 있는지는 서버 규칙이 정하므로 이 값이 틀려도 보이는 내용은 달라지지 않는다 */
@@ -2225,6 +2252,7 @@ const ADM_KEY='store-pnl-adm';
 try{localStorage.removeItem('store-pnl-id');if(localStorage.getItem(ADM_KEY)!=='1')localStorage.removeItem(ADM_KEY)}catch(e){}
 const LOGO='<svg viewBox="0 0 88 74" fill="none" stroke="#C9A964" stroke-width="3.6" stroke-linecap="round" aria-hidden="true"><path d="M8 52C1 43 4 29 17 27 17 14 28 4 43 4s26 10 27 22c13 1 19 14 12 25"/><path d="M34 38c1-9 17-10 20-1"/><path d="M20 28c5 0 8 2 10 6"/><path d="M4 57c16-9 28 4 44 4 14 0 24-7 36-6"/><path d="M12 66c14-5 26 5 40 5 11 0 18-4 26-6"/></svg>';
 function showLogin(msg=''){
+if(RESUME){RESUME=false;return resume()}
 document.body.classList.add('locked');
 document.getElementById('login').innerHTML=`<div class="lg"><section class="lg-l">${LOGO}<h1>산내몽글몽글<br>매출 관리 시스템</h1></section>
 <main class="lg-r"><form class="lg-c" onsubmit="doLogin(event)" oninput="warmUp()" autocomplete="off" novalidate><h2>로그인</h2>
@@ -2247,6 +2275,16 @@ if(c==='too-many-requests')return '여러 번 틀려 잠시 막혔습니다. 몇
 if(/network|timeout|unavailable/.test(c)||e instanceof TypeError)return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
 return `로그인하지 못했습니다. (${c||e&&e.message||'알 수 없는 오류'})`;
 }
+/* 로그인된 계정의 권한을 확인하고 볼 수 있는 데이터를 모두 받는다 */
+async function enter(id){
+let eu=[];try{
+let hint='',early=null;try{hint=localStorage.getItem(ADM_KEY)||''}catch(e){}
+if(hint){early=openCloud(GROUPS_D);early.catch(()=>{});eu=CL.unsubs.splice(0)}
+await loadPerm(id);
+if(early&&PERM.admin){CL.unsubs.push(...eu.splice(0));await early}else{eu.splice(0).forEach(f=>f());await openCloud()}
+try{PERM.admin?localStorage.setItem(ADM_KEY,'1'):localStorage.removeItem(ADM_KEY)}catch(e){}
+}catch(e){eu.forEach(f=>f());throw e}
+}
 async function doLogin(ev){
 ev.preventDefault();
 const $=i=>document.getElementById(i),id=$('lgId').value.trim(),pw=$('lgPw').value,btn=$('lgBtn'),err=t=>{$('lgErr').textContent=t};
@@ -2254,19 +2292,15 @@ if(btn.disabled)return;
 if(!CLOUD)return err('아직 Firebase에 연결하지 않았습니다.');
 if(!id||!pw)return err(!id?'아이디를 입력하세요.':'비밀번호를 입력하세요.');
 if(!/^[\x21-\x7e]+$/.test(id))return err('아이디는 영문과 숫자로 입력하세요.');
-err('');btn.disabled=true;btn.textContent='아이디 확인 중…';let eu=[];
+err('');btn.disabled=true;btn.textContent='아이디 확인 중…';
 try{
 const f=await loadFirebase();
 await f.au.signInWithEmailAndPassword(f.auth,id.includes('@')?id:id.toLowerCase()+'@'+ID_DOMAIN,pw);
 btn.textContent='데이터 불러오는 중…';
-let hint='',early=null;try{hint=localStorage.getItem(ADM_KEY)||''}catch(e){}
-if(hint){early=openCloud(GROUPS_D);early.catch(()=>{});eu=CL.unsubs.splice(0)}
-await loadPerm(id);
-if(early&&PERM.admin){CL.unsubs.push(...eu.splice(0));await early}else{eu.splice(0).forEach(f=>f());await openCloud()}
-try{PERM.admin?localStorage.setItem(ADM_KEY,'1'):localStorage.removeItem(ADM_KEY)}catch(e){}
+await enter(id);
 $('lgPw').value='';startCloud();
 }catch(e){
-console.error(e);eu.forEach(f=>f());stopCloud();
+console.error(e);stopCloud();
 if(FB&&FB.auth.currentUser)await FB.au.signOut(FB.auth).catch(()=>{});
 err(loginMsg(e));btn.disabled=false;btn.textContent='로그인';$('lgPw').value='';$('lgPw').focus();
 }
@@ -2294,6 +2328,7 @@ netStatus();render();
 /* 로그아웃·권한 상실: 화면과 메모리의 데이터를 비우고 로그인 화면으로 */
 function endSession(msg=''){
 CL.ready=false;stopCloud();USERS=[];for(const k in CH)delete CH[k];
+if(CLOUD)forget();
 S=migrate(emptyStart());CL.raw={};CL.last={};CL.dirty.clear();CL.failed.clear();CL.pending=0;TOAST=null;
 document.getElementById('app').innerHTML='';document.getElementById('modal').innerHTML='';document.getElementById('net').innerHTML='';drawToast();
 if(FB)FB.au.signOut(FB.auth).catch(()=>{});showLogin(msg);
@@ -2306,9 +2341,11 @@ if(CLOUD){
 addEventListener('beforeunload',e=>{if(CL.pending){e.preventDefault();e.returnValue=''}});
 addEventListener('online',netStatus);addEventListener('offline',netStatus);
 /* 뒤로 가기로 돌아왔을 때 이전 화면이 그대로 보이지 않게 한다 */
-addEventListener('pageshow',e=>{if(e.persisted&&CL.ready)endSession()});
+addEventListener('pageshow',e=>{if(!e.persisted)return;_gone=false;if(!backSoon()&&CL.ready)endSession()});
+addEventListener('pagehide',()=>{_gone=true;markAway('p')});
 /* 오래 떠나 있다가 돌아오면 다시 로그인. 저장이 끝나지 않은 내용이 있으면 건드리지 않는다 */
-document.addEventListener('visibilitychange',()=>{if(document.hidden){CL.hiddenAt=Date.now();return}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){CL.hiddenAt=Date.now();if(!_gone)markAway('h');return}
+try{sessionStorage.removeItem(AWAY)}catch(e){}
 if(CL.ready&&!CL.pending&&CL.hiddenAt&&Date.now()-CL.hiddenAt>RELOCK_MIN*60000)endSession('오래 자리를 비워 로그아웃했습니다. 다시 로그인하세요.')});
 }
 showLogin();
