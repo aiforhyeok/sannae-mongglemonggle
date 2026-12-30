@@ -2171,22 +2171,24 @@ ${n?`<details style="margin-top:14px"><summary class="small" style="cursor:point
 <p class="mute small" style="margin:4px 4px 0">메뉴를 누르면 ‘허용’과 ‘접근 불가’가 바뀝니다. 막은 메뉴의 대표 정보는 다른 화면에서도 사라지고 서버에서 전달되지 않습니다. 꼭 필요한 정보는 ‘보이는 정보’에서 직접 켤 수 있습니다. 재고 관리를 허용한 계정에는 재고 계산에 쓰는 판매 수량과 레시피가 화면에는 나오지 않아도 기기로 전달됩니다.</p>`;
 }
 /* ---- 로그인 화면 ---- */
-const ID_KEY='store-pnl-id';
-/* 이 기기에서 대표 관리자로 로그인했던 아이디. 다음에는 권한 확인과 데이터 받기를 동시에 시작한다. 무엇을 볼 수 있는지는 서버 규칙이 정하므로 이 값이 틀려도 보이는 내용은 달라지지 않는다 */
+/* 로그인 창은 항상 빈칸으로 시작한다: 아이디를 기기에 남기지 않고, 예전 버전이 남긴 것도 지운다 */
+/* ADM_KEY: 이 기기의 마지막 로그인이 대표 관리자였으면 '1'(누구인지는 남기지 않는다). 다음에는 권한 확인과 데이터 받기를 동시에 시작한다. 무엇을 볼 수 있는지는 서버 규칙이 정하므로 이 값이 틀려도 보이는 내용은 달라지지 않는다 */
 const ADM_KEY='store-pnl-adm';
+try{localStorage.removeItem('store-pnl-id');if(localStorage.getItem(ADM_KEY)!=='1')localStorage.removeItem(ADM_KEY)}catch(e){}
 const LOGO='<svg viewBox="0 0 88 74" fill="none" stroke="#C9A964" stroke-width="3.6" stroke-linecap="round" aria-hidden="true"><path d="M8 52C1 43 4 29 17 27 17 14 28 4 43 4s26 10 27 22c13 1 19 14 12 25"/><path d="M34 38c1-9 17-10 20-1"/><path d="M20 28c5 0 8 2 10 6"/><path d="M4 57c16-9 28 4 44 4 14 0 24-7 36-6"/><path d="M12 66c14-5 26 5 40 5 11 0 18-4 26-6"/></svg>';
 function showLogin(msg=''){
-let id='';try{id=localStorage.getItem(ID_KEY)||''}catch(e){}
 document.body.classList.add('locked');
 document.getElementById('login').innerHTML=`<div class="lg"><section class="lg-l">${LOGO}<h1>산내몽글몽글<br>매출 관리 시스템</h1></section>
-<main class="lg-r"><form class="lg-c" onsubmit="doLogin(event)" oninput="warmUp()" novalidate><h2>로그인</h2>
-<label>아이디 (ID)<input id="lgId" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="아이디를 입력하세요" value="${esc(id)}"></label>
-<label>비밀번호 (Password)<input id="lgPw" name="password" type="password" autocomplete="current-password" placeholder="비밀번호를 입력하세요"></label>
+<main class="lg-r"><form class="lg-c" onsubmit="doLogin(event)" oninput="warmUp()" autocomplete="off" novalidate><h2>로그인</h2>
+<label>아이디 (ID)<input id="lgId" name="username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="아이디를 입력하세요" readonly></label>
+<label>비밀번호 (Password)<input id="lgPw" name="password" type="password" autocomplete="off" placeholder="비밀번호를 입력하세요" readonly></label>
 <p class="lg-e" id="lgErr" role="alert">${esc(msg)}</p>
 <button class="lg-b" id="lgBtn">로그인</button>
 ${CLOUD?'':'<div class="lg-n">아직 Firebase에 연결하지 않아 로그인할 수 없습니다. 연결하기 전까지는 지금처럼 이 기기에만 저장됩니다.<button type="button" onclick="openLocal()">로그인 없이 열기</button></div>'}
 </form></main></div>`;
-if(window.matchMedia&&matchMedia('(hover:hover)').matches)document.getElementById(id?'lgPw':'lgId').focus();
+if(window.matchMedia&&matchMedia('(hover:hover)').matches)document.getElementById('lgId').focus();
+/* 브라우저에 저장된 아이디·비밀번호가 화면을 열자마자 채워지지 않도록, 사람이 누르거나 키를 칠 때까지 읽기 전용으로 둔다 */
+['lgId','lgPw'].forEach(i=>{const e=document.getElementById(i),f=()=>{e.readOnly=false};['pointerdown','touchstart','keydown','paste','drop'].forEach(t=>e.addEventListener(t,f,{passive:true}))});
 if(CLOUD){warmUp();loadFirebase().catch(()=>{})} /* 미리 받아 두면 로그인이 빠르다 */
 }
 function loginMsg(e){
@@ -2210,10 +2212,10 @@ const f=await loadFirebase();
 await f.au.signInWithEmailAndPassword(f.auth,id.includes('@')?id:id.toLowerCase()+'@'+ID_DOMAIN,pw);
 btn.textContent='데이터 불러오는 중…';
 let hint='',early=null;try{hint=localStorage.getItem(ADM_KEY)||''}catch(e){}
-if(hint===id.toLowerCase()){early=openCloud(GROUPS_D);early.catch(()=>{});eu=CL.unsubs.splice(0)}
+if(hint){early=openCloud(GROUPS_D);early.catch(()=>{});eu=CL.unsubs.splice(0)}
 await loadPerm(id);
 if(early&&PERM.admin){CL.unsubs.push(...eu.splice(0));await early}else{eu.splice(0).forEach(f=>f());await openCloud()}
-try{localStorage.setItem(ID_KEY,id);PERM.admin?localStorage.setItem(ADM_KEY,id.toLowerCase()):hint===id.toLowerCase()&&localStorage.removeItem(ADM_KEY)}catch(e){}
+try{PERM.admin?localStorage.setItem(ADM_KEY,'1'):localStorage.removeItem(ADM_KEY)}catch(e){}
 $('lgPw').value='';startCloud();
 }catch(e){
 console.error(e);eu.forEach(f=>f());stopCloud();
