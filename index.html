@@ -465,6 +465,7 @@ const N=v=>{const x=parseFloat(String(v).replace(/[^0-9.\-]/g,''));return isFini
 const fmt=n=>Math.round(n||0).toLocaleString('ko-KR');
 const won=n=>(n<0?'-':'')+fmt(Math.abs(n))+'원';
 const fn=n=>(n||0).toLocaleString('ko-KR',{maximumFractionDigits:2});
+const fi=n=>N(n).toLocaleString('ko-KR',{maximumFractionDigits:6});
 const pct=(a,b)=>b>0?a/b*100:0;
 const pf=v=>(isFinite(v)?v:0).toFixed(1)+'%';
 const short=n=>{const a=Math.abs(n);return a>=1e8?(n/1e8).toFixed(1)+'억':a>=1e4?Math.round(n/1e4)+'만':String(Math.round(n))};
@@ -1171,25 +1172,25 @@ document.addEventListener('mouseup',release,true);if(typeof window!=='undefined'
 }
 /* ---- 숫자 칸(input.num) ----
 숫자만 남기고 세 자리마다 쉼표를 자동으로 넣는다. 쉼표는 지워도 다시 생기고, 쉼표 앞에서 지우면 그 앞 숫자가 지워진다.
-data-i=원 단위라 소수점 없음, data-neg=앞에 − 허용. 값을 코드로 바꾸면 브라우저가 change를 부르지 않을 수 있어, 칸을 떠날 때 직접 부른다 */
-function numClean(v,int,neg){
+소수점은 그대로 두고 쉼표는 소수점 앞자리에만 넣는다. data-neg=앞에 − 허용. 값을 코드로 바꾸면 브라우저가 change를 부르지 않을 수 있어, 칸을 떠날 때 직접 부른다 */
+function numClean(v,neg){
 v=String(v).replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/[．。]/g,'.');
 const m=neg&&/^[^\d.]*[-−－]/.test(v)?'-':'';v=v.replace(/[^\d.]/g,'');
-const i=v.indexOf('.');let a=i<0?v:v.slice(0,i),b=i<0||int?'':'.'+v.slice(i+1).replace(/\./g,'');
+const i=v.indexOf('.');let a=i<0?v:v.slice(0,i),b=i<0?'':'.'+v.slice(i+1).replace(/\./g,'');
 a=a.replace(/^0+(?=\d)/,'');if(!a&&b.length)a='0';
 return m+a.replace(/\B(?=(\d{3})+(?!\d))/g,',')+b;
 }
 const isNum=e=>!!e&&e.tagName==='INPUT'&&e.classList.contains('num');
 function numFormat(e){
-const o=e.value,n=numClean(o,'i' in e.dataset,'neg' in e.dataset);if(n===o)return;
+const o=e.value,n=numClean(o,'neg' in e.dataset);if(n===o)return;
 const right=[...o.slice(e.selectionEnd??o.length)].filter(c=>/[\d.]/.test(c)).length;
 let i=n.length,k=right;while(i>0&&k>0){i--;if(/[\d.]/.test(n[i]))k--} /* 커서 오른쪽에 있던 숫자 개수를 그대로 지킨다 */
 e.value=n;if(document.activeElement===e)e.setSelectionRange(i,i);
 }
 if(typeof document!=='undefined'&&document.addEventListener){
-document.addEventListener('focusin',e=>{if(isNum(e.target)){e.target._v=e.target.value;e.target.inputMode='neg' in e.target.dataset?'text':'i' in e.target.dataset?'numeric':'decimal';e.target.autocomplete='off'}});
+document.addEventListener('focusin',e=>{if(isNum(e.target)){e.target._v=e.target.value;e.target.inputMode='neg' in e.target.dataset?'text':'decimal';e.target.autocomplete='off'}});
 document.addEventListener('beforeinput',e=>{const t=e.target;if(!isNum(t)||e.isComposing)return;
-if(e.inputType==='insertText'&&e.data&&!/[\d０-９]/.test(e.data)&&!(/^[.．。]$/.test(e.data)&&!('i' in t.dataset)&&!t.value.includes('.'))&&!(/^[-−－]$/.test(e.data)&&'neg' in t.dataset)){e.preventDefault();return}
+if(e.inputType==='insertText'&&e.data&&!/[\d０-９]/.test(e.data)&&!(/^[.．。]$/.test(e.data)&&!t.value.includes('.'))&&!(/^[-−－]$/.test(e.data)&&'neg' in t.dataset)){e.preventDefault();return}
 const a=t.selectionStart;if(a===t.selectionEnd){if(e.inputType==='deleteContentBackward'&&t.value[a-1]===',')t.setSelectionRange(a-1,a-1);else if(e.inputType==='deleteContentForward'&&t.value[a]===',')t.setSelectionRange(a+1,a+1)}},true);
 document.addEventListener('input',e=>{if(isNum(e.target)&&!e.isComposing)numFormat(e.target)},true);
 document.addEventListener('compositionend',e=>{const t=e.target;if(isNum(t)){numFormat(t);t.dispatchEvent(new Event('input',{bubbles:true}))}},true); /* 한글 자판 상태로 친 글자 */
@@ -1228,7 +1229,7 @@ el.innerHTML=`<div class="ov" onmousedown="if(event.target===this)closeMenuModal
 <label class="fld"><span>메뉴명</span><input id="mName" value="${m?esc(m.name):''}" placeholder="예: 김치찌개" onkeydown="if(event.key==='Enter'){event.preventDefault();(document.getElementById('mPrice')||document.getElementById('mSave')).focus()}"></label>
 <div class="fld"><span>판매 시간</span>
 <div class="opts">${Object.entries(SERVE).map(([k,l])=>`<label class="opt"><input type="radio" name="mserve" value="${k}" ${UI.modal.serve===k?'checked':''} onchange="UI.modal.serve='${k}'"><span class="o-${k}">${l}</span></label>`).join('')}</div></div>
-${see('rev')?`<label class="fld"><span>판매가</span><div class="unit"><input id="mPrice" class="num" style="width:160px" value="${m?fmt(m.price):''}" data-i placeholder="0" onkeydown="if(event.key==='Enter')saveMenuModal()"><em>원</em></div></label>`:''}
+${see('rev')?`<label class="fld"><span>판매가</span><div class="unit"><input id="mPrice" class="num" style="width:160px" value="${m?fi(m.price):''}" placeholder="0" onkeydown="if(event.key==='Enter')saveMenuModal()"><em>원</em></div></label>`:''}
 ${m&&see('rev')&&N(m.price)>0?`<label class="fld"><span>가격을 바꿨다면, 새 가격 적용 시작일</span><input id="mFrom" type="date" max="${today()}" value="${today()}" style="width:170px"></label>`:''}
 <div id="mErr" class="err" role="alert"></div>
 ${!see('rev')?'<p class="mute small" style="margin:0">판매가는 볼 수 있는 계정에서 입력합니다.</p>':m?'<p class="mute small" style="margin:0">가격을 바꾸면 적용 시작일부터의 판매에만 새 가격을 쓰고, 그 전 판매는 이전 가격 그대로 남습니다.'+(phistOf(m).length>1?`<br>지난 가격: ${m.phist.map(e=>`${e.from?e.from+'부터':'처음'} ${won(e.price)}`).join(' → ')}`:'')+'</p>':'<p class="mute small" style="margin:0">재료와 원가는 등록 후 “메뉴별 재료/원가” 탭에서 입력합니다.</p>'}
@@ -1395,7 +1396,7 @@ return `<div class="detail">
 <div class="tbl"><table><tr><th>재료${C?' (구매처)':''}</th><th>1인분 사용량</th>${C?'<th>구매 단가</th><th>원가</th><th>원가 비중</th>':''}<th></th></tr>
 ${m.recipe.map((l,i)=>{const g=ing(l.ingId),lc=lineCost(l);
 return `<tr><td><select onchange="setLine('${m.id}',${i},'ingId',this.value)">${S.ingredients.filter(o=>!o.gone||o.id===l.ingId).map(o=>`<option value="${o.id}" ${o.id===l.ingId?'selected':''}>${nm(o)}</option>`).join('')}</select>${riseTag(g)}</td>
-<td><input class="num sm" value="${fn(l.qty)}" onchange="setLine('${m.id}',${i},'qty',this.value)"> ${g?esc(g.unit):''}</td>
+<td><input class="num sm" value="${fi(l.qty)}" onchange="setLine('${m.id}',${i},'qty',this.value)"> ${g?esc(g.unit):''}</td>
 ${C?`<td class="mute">${g?fn(unitCost(g))+'원/'+esc(g.unit)+(g.yield<100?` (수율 ${g.yield}%)`:''):'-'}</td><td>${won(lc)}</td>
 <td><div class="rate"><span class="mute">${pf(pct(lc,c))}</span><div class="bar" style="min-width:70px"><i style="width:${pct(lc,c)}%;background:var(--acc)"></i></div></div></td>`:''}
 <td><button class="ic del" title="재료 빼기" onclick="delLine('${m.id}',${i})">✕</button></td></tr>`}).join('')}
@@ -1453,9 +1454,9 @@ const h=histOf(g);
 return `<div class="detail"><div class="tbl"><table class="tight"><tr><th>적용 시작일</th><th>구매 가격(원)</th><th>구매 양</th><th>수율(%)</th><th>실제 단가</th><th>변화</th><th></th></tr>
 ${h.map((e,i)=>({e,i})).reverse().map(({e,i})=>{const p=h[i-1],c=p&&entryUnit(p)>0?(entryUnit(e)/entryUnit(p)-1)*100:null;
 return `<tr><td>${i?`<input type="date" max="${today()}" value="${e.from}" onchange="if(!KBD)setHist('${g.id}',${i},'from',this.value)" onblur="if(KBD)setHist('${g.id}',${i},'from',this.value)">`:'<span class="mute">처음부터</span>'}</td>
-<td><input class="num" value="${fn(e.price)}" onchange="setHist('${g.id}',${i},'price',this.value)"></td>
-<td class="nw"><input class="num sm" style="width:78px" value="${fn(e.qty)}" onchange="setHist('${g.id}',${i},'qty',this.value)"> ${esc(g.unit)}</td>
-<td><input class="num sm" style="width:64px" value="${fn(e.yield)}" onchange="setHist('${g.id}',${i},'yield',this.value)"></td>
+<td><input class="num" value="${fi(e.price)}" onchange="setHist('${g.id}',${i},'price',this.value)"></td>
+<td class="nw"><input class="num sm" style="width:78px" value="${fi(e.qty)}" onchange="setHist('${g.id}',${i},'qty',this.value)"> ${esc(g.unit)}</td>
+<td><input class="num sm" style="width:64px" value="${fi(e.yield)}" onchange="setHist('${g.id}',${i},'yield',this.value)"></td>
 <td class="nw"><b>${fn(entryUnit(e))}</b><span class="mute">원/${esc(g.unit)}</span></td>
 <td class="nw ${c>0?'neg':c<0?'pos':''}">${c===null?'':(c>0?'▲':'▼')+Math.abs(c).toFixed(1)+'%'}</td>
 <td class="nw">${i?`<button class="btn s xs" title="앞 기간의 가격이 잘못 적은 것이었을 때" onclick="backfillHist('${g.id}',${i})">앞 기간에도 적용</button> <button class="ic del" title="이 가격 지우기" onclick="delHist('${g.id}',${i})">✕</button>`:''}</td></tr>`}).join('')}</table></div>
@@ -1474,10 +1475,10 @@ return head('재료/구매처','구매 가격 ÷ 구매 양으로 단가를 자�
 `<div class="card">${liveIngs().length?`<div class="tbl"><table class="ing"><tr><th>재료명</th><th>구매처</th><th>구매 가격(원)</th><th>구매 양</th><th>단위</th><th>수율(%)</th><th>실제 단가</th><th></th></tr>
 ${liveIngs().map(i=>`<tr><td><input class="nm" value="${esc(i.name)}" onchange="setIng('${i.id}','name',this.value)">${riseTag(i)}</td>
 <td><input class="vd" value="${esc(i.vendor)}" onchange="setIng('${i.id}','vendor',this.value)"></td>
-<td><input class="num" value="${fn(i.price)}" onchange="setIng('${i.id}','price',this.value)">${priceAt(i,today()).avg?'<div class="mute small" style="text-align:right">재고와 합친 평균</div>':''}</td>
-<td><input class="num sm" value="${fn(i.qty)}" onchange="setIng('${i.id}','qty',this.value)"></td>
+<td><input class="num" value="${fi(i.price)}" onchange="setIng('${i.id}','price',this.value)">${priceAt(i,today()).avg?'<div class="mute small" style="text-align:right">재고와 합친 평균</div>':''}</td>
+<td><input class="num sm" value="${fi(i.qty)}" onchange="setIng('${i.id}','qty',this.value)"></td>
 <td><select onchange="setIng('${i.id}','unit',this.value)">${['g','ml','개','장','봉'].map(u=>`<option ${u===i.unit?'selected':''}>${u}</option>`).join('')}</select></td>
-<td><input class="num sm" value="${fn(i.yield)}" onchange="setIng('${i.id}','yield',this.value)"></td>
+<td><input class="num sm" value="${fi(i.yield)}" onchange="setIng('${i.id}','yield',this.value)"></td>
 <td class="nw"><b>${fn(unitCost(i)/((i.yield||100)/100))}</b><span class="mute">원/${esc(i.unit)}</span><div class="small"><a href="#" onclick="toggleIngHist('${i.id}');return false">${UI.ingSel===i.id?'이력 닫기':histOf(i).length>1?`${priceAt(i,today()).from.slice(5)}부터 · 이력 ${i.hist.length}건`:'가격 이력'}</a></div></td><td><button class="ic del" title="삭제" onclick="delIng('${i.id}')">✕</button></td></tr>${UI.ingSel===i.id?`<tr><td colspan="8" style="padding:0 0 6px">${histDetail(i)}</td></tr>`:''}`).join('')}</table></div>`
 :'<div class="empty">등록된 재료가 없습니다. 오른쪽 위 “재료 추가”로 시작하세요.</div>'}
 </div>`;
@@ -1949,8 +1950,8 @@ const staffRows=costs.map(({s,c})=>{const ow=!!s.owner,tp=ow?'owner':s.type==='m
 return `<tr><td><input style="width:110px;font-weight:600" value="${esc(s.name)}" onchange="setStaff('${s.id}','name',this.value)"><br><input style="width:110px;margin-top:4px;font-size:12px" value="${esc(s.role||'')}" placeholder="역할" onchange="setStaff('${s.id}','role',this.value)"></td>
 <td><select onchange="setStaff('${s.id}','type',this.value)"><option value="hourly" ${tp==='hourly'?'selected':''}>시급제</option><option value="monthly" ${tp==='monthly'?'selected':''}>월급제</option><option value="owner" ${tp==='owner'?'selected':''}>사업주(제외)</option></select>${tp==='owner'?'':`<div class="mute small" style="margin-top:4px">${tp==='hourly'?'시급 × 시간 + 주휴':'월급에 주휴 포함'}</div>`}</td>
 ${ow?`<td colspan="5" style="text-align:left" class="mute small">사업주는 근로자가 아니라 급여·4대보험·퇴직금 계산에서 빠집니다. 순이익이 곧 사장님 몫입니다.</td>`
-:`<td><div class="unit end nw"><input class="num" value="${fn(s.wage)}" onchange="setStaff('${s.id}','wage',this.value)"><em>${s.type==='monthly'?'원/월':'원/시'}</em></div>${wageHint(s)}</td>
-<td><div class="unit end nw"><input class="num sm" value="${fn(s.hours)}" onchange="setStaff('${s.id}','hours',this.value)"><em>시간/주</em></div></td>
+:`<td><div class="unit end nw"><input class="num" value="${fi(s.wage)}" onchange="setStaff('${s.id}','wage',this.value)"><em>${s.type==='monthly'?'원/월':'원/시'}</em></div>${wageHint(s)}</td>
+<td><div class="unit end nw"><input class="num sm" value="${fi(s.hours)}" onchange="setStaff('${s.id}','hours',this.value)"><em>시간/주</em></div></td>
 <td style="text-align:center"><input type="checkbox" ${s.insured!==false?'checked':''} onchange="setStaff('${s.id}','insured',this.checked)" aria-label="4대보험"></td>
 <td style="text-align:center"><input type="checkbox" ${s.retire!==false?'checked':''} onchange="setStaff('${s.id}','retire',this.checked)" aria-label="퇴직금"></td>
 <td class="nw" title="급여 ${won(c.base+c.holiday)} (주휴 ${won(c.holiday)}) + 4대보험 ${won(c.ins)} + 퇴직충당 ${won(c.retire)}"><b>${won(c.total)}</b><div class="mute small">급여 ${won(c.base+c.holiday)}</div></td>`}
@@ -1962,7 +1963,7 @@ return head('비용/세금 설정','월별로 비용을 따로 저장해 두면 
 ${eff.items.map(it=>{const lab=it.kind==='labor';
 return `<tr><td><input style="min-width:180px" value="${esc(it.name)}" onchange="setItem('${it.id}','name',this.value)"></td>
 <td>${lab?'<span class="tag t-dinner">직원별 계산</span>':`<select onchange="setItemType('${it.id}',this.value)"><option value="fixed" ${it.type==='fixed'?'selected':''}>월 고정금액(원)</option><option value="pct" ${it.type==='pct'?'selected':''}>매출 대비 비율(%)</option></select>`}</td>
-<td>${lab?`<b>${won(laborTotal(staff,law))}</b> <span class="mute small">아래 직원 구성의 합계</span>`:`<div class="unit end nw"><input class="num" value="${fn(it.value)}" onchange="setItemVal('${it.id}',this.value)"><em>${it.type==='pct'?'%':'원'}</em></div>${it.type==='pct'&&N(it.value)>100?'<div class="err" style="margin-top:4px">매출의 100%를 넘습니다</div>':!N(it.value)&&UI.alt[ym+it.id+(it.type==='pct'?'fixed':'pct')]?`<div class="err" style="margin-top:4px">${it.type==='pct'?'비율(%)':'금액(원)'}을 입력하세요</div>`:''}`}</td>
+<td>${lab?`<b>${won(laborTotal(staff,law))}</b> <span class="mute small">아래 직원 구성의 합계</span>`:`<div class="unit end nw"><input class="num" value="${fi(it.value)}" onchange="setItemVal('${it.id}',this.value)"><em>${it.type==='pct'?'%':'원'}</em></div>${it.type==='pct'&&N(it.value)>100?'<div class="err" style="margin-top:4px">매출의 100%를 넘습니다</div>':!N(it.value)&&UI.alt[ym+it.id+(it.type==='pct'?'fixed':'pct')]?`<div class="err" style="margin-top:4px">${it.type==='pct'?'비율(%)':'금액(원)'}을 입력하세요</div>`:''}`}</td>
 <td><button class="ic del" title="삭제" onclick="delItem('${it.id}')">✕</button></td></tr>`}).join('')}</table></div>
 ${Object.keys(eff.off).some(id=>eff.off[id]&&eff.all.some(i=>i.id===id))?`<p class="small" style="margin:8px 0 0"><span class="mute">${ym}에는 뺀 항목:</span> ${eff.all.filter(i=>eff.off[i.id]).map(i=>`${esc(i.name)} <a href="#" onclick="restoreItem('${i.id}');return false">다시 넣기</a>`).join(' · ')}</p>`:''}</div>
 <div class="card"><div class="card-h"><h2>직원·인건비 <span class="sub">${ym}</span></h2><div class="card-r"><button class="btn s xs" onclick="addStaff()">＋ 직원 추가</button>${helpOf('staff',law,ym)}</div></div>
@@ -1992,13 +1993,13 @@ ${st.taxType==='general'?`<label class="fld"><span>재료비 중 과세 재료</
 <label class="fld"><span>재료비 중 면세 재료</span><div class="unit"><input class="num sm" value="${st.vatFree}" onchange="setS('vatFree',this.value)"><em>%</em></div></label>`:''}
 ${st.taxType==='simple'?`<label class="fld"><span>업종별 부가가치율</span><div class="unit"><input class="num sm" value="${st.simpleRate}" onchange="setS('simpleRate',this.value)"><em>%</em></div>${N(st.simpleRate)===10?`<span class="err">음식점업은 15%입니다. <a href="#" onclick="setS('simpleRate',15);return false">15%로 바꾸기</a></span>`:''}</label>`:''}
 ${st.taxType==='general'||st.taxType==='simple'?`<label class="fld"><span>매출 중 카드·현금영수증</span><div class="unit"><input class="num sm" value="${st.cardShare}" onchange="setS('cardShare',this.value)"><em>%</em></div></label>`:''}
-${st.taxType==='general'?`<label class="fld"><span>그 밖의 공제 (월)</span><div class="unit"><input class="num" value="${fn(N(st.vatExtra))}" onchange="setS('vatExtra',this.value)"><em>원</em></div></label>`:''}</div>
+${st.taxType==='general'?`<label class="fld"><span>그 밖의 공제 (월)</span><div class="unit"><input class="num" value="${fi(N(st.vatExtra))}" onchange="setS('vatExtra',this.value)"><em>원</em></div></label>`:''}</div>
 ${st.taxType==='general'?`<div class="sec" style="margin:16px 0 8px">세금계산서를 받아 부가세를 공제받는 비용 (해당하는 것만 누르세요. 위에 적은 금액을 부가세 포함으로 봅니다)</div>
 <div class="seg" style="flex-wrap:wrap">${eff.items.filter(i=>!isLabor(i)).map(i=>`<button class="${st.vatItems&&st.vatItems[i.id]?'on':''}" aria-pressed="${!!(st.vatItems&&st.vatItems[i.id])}" onclick="toggleVatItem('${i.id}')">${esc(i.name)}</button>`).join('')}</div>`:''}
 ${ALL3.every(see)&&ts&&ts.vd&&ts.rev>0?`<p class="small" style="margin:14px 0 0"><b>${tm} 부가세 ${won(ts.vd.vat)}</b> <span class="mute">= 매출세액 ${won(ts.vd.out)}${[['과세 매입',ts.vd.in],['면세 재료',ts.vd.free],['카드매출',ts.vd.card],['그 밖',ts.vd.extra]].filter(x=>Math.round(x[1])>0).map(x=>` − ${x[0]} 공제 ${won(x[1])}`).join('')}</span></p>`:''}
 ${simpleWarn}
 <div class="fields" style="margin-top:18px"><label class="fld"><span>소득세 계산 방식</span><select onchange="setS('incomeMode',this.value)"><option value="prog" ${st.incomeMode==='prog'?'selected':''}>누진세율 (1년 치로 환산)</option><option value="flat" ${st.incomeMode!=='prog'?'selected':''}>단일 비율</option></select></label>
-${st.incomeMode==='prog'?`<label class="fld"><span>연 소득공제 합계</span><div class="unit"><input class="num" value="${fn(N(st.incomeDeduct))}" onchange="setS('incomeDeduct',this.value)"><em>원</em></div></label>`
+${st.incomeMode==='prog'?`<label class="fld"><span>연 소득공제 합계</span><div class="unit"><input class="num" value="${fi(N(st.incomeDeduct))}" onchange="setS('incomeDeduct',this.value)"><em>원</em></div></label>`
 :`<label class="fld"><span>소득세 실효세율 (세전 이익 기준)</span><div class="unit"><input class="num sm" value="${st.incomeTaxRate}" onchange="setS('incomeTaxRate',this.value)"><em>%</em></div></label>`}</div>
 ${taxCompare}</div>
 <div class="card" style="position:relative"><div class="help-tr">${helpOf('law',law,ym)}</div><details><summary style="cursor:pointer;font-weight:700;font-size:16px;padding-right:44px">법정 요율 <span class="sub" style="font-weight:500">${ym} 적용 값 · 바꾸면 이 달부터 적용됩니다</span></summary>
@@ -2006,8 +2007,8 @@ ${taxCompare}</div>
 ${law.insMode==='simple'?`<div class="fields" style="margin-top:12px"><label class="fld"><span>급여 대비 4대보험 합계 (사업주 부담)</span><div class="unit"><input class="num sm" value="${law.insSimple}" onchange="setLaw('insSimple',this.value)"><em>%</em></div></label></div>
 <p class="mute small ln" style="margin:10px 0 0">4대보험 가입자 급여에 이 퍼센티지를 곱해 계산합니다.<br>두루누리 같은 감면을 쓰고 있다면 감면 후 실제 부담률을 직접 넣으세요.<br>아래 ${ym} 항목별 사업주 요율을 모두 더하면 감면 전 ${fn(['pension','health','care','empl','emplStab','accident','wageClaim'].reduce((a,k)=>a+N(law[k]),0))}%입니다.<br>항목별 요율·두루누리 설정은 이 모드에서 쓰이지 않습니다.</p>`:''}
 <div class="fields" style="margin-top:16px;${law.insMode==='simple'?'opacity:.45;pointer-events:none':''}">${[['pension','국민연금 (사업주)'],['health','건강보험 (사업주)'],['care','장기요양 (보수 대비)'],['empl','고용보험 (사업주)'],['emplStab','고용안정·직능개발'],['accident','산재보험 (출퇴근재해 포함)'],['wageClaim','임금채권부담금'],['durunuri','두루누리 지원률']].map(([k,l])=>`<label class="fld"><span>${l}</span><div class="unit"><input class="num sm" value="${law[k]}" onchange="setLaw('${k}',this.value)"><em>%</em></div></label>`).join('')}
-<label class="fld"><span>두루누리 보수 상한</span><div class="unit"><input class="num" value="${fn(law.durunuriLimit)}" onchange="setLaw('durunuriLimit',this.value)"><em>원</em></div></label>
-<label class="fld"><span>두루누리 계산 상한</span><div class="unit"><input class="num" value="${fn(law.durunuriCap)}" onchange="setLaw('durunuriCap',this.value)"><em>원</em></div></label></div>
+<label class="fld"><span>두루누리 보수 상한</span><div class="unit"><input class="num" value="${fi(law.durunuriLimit)}" onchange="setLaw('durunuriLimit',this.value)"><em>원</em></div></label>
+<label class="fld"><span>두루누리 계산 상한</span><div class="unit"><input class="num" value="${fi(law.durunuriCap)}" onchange="setLaw('durunuriCap',this.value)"><em>원</em></div></label></div>
 </details></div>`;
 }
 
@@ -2037,7 +2038,7 @@ const sel=months.length?`<label class="fld"><span>월 선택</span><select oncha
 return head('손익 계산','매출액을 넣으면 월세·원재료비·인건비·세금이 반영된 순이익이 나옵니다.','',helpOf('pnl'))+
 `<div class="card">
 <div class="toolbar" style="margin-bottom:16px">${seg([['manual','매출액 직접 입력'],['qty','메뉴별 판매량으로 계산'],['month','저장된 월 판매기록']],u.src,"P.bind(null,'src')")}</div>
-${u.src==='manual'?`<div class="fields"><label class="fld"><span>월 매출액</span><div class="unit"><input class="num" style="width:180px;font-size:18px;font-weight:700" value="${fmt(N(u.rev))}" data-i onchange="P('rev',this.value)"><em>원</em></div></label></div>`:''}
+${u.src==='manual'?`<div class="fields"><label class="fld"><span>월 매출액</span><div class="unit"><input class="num" style="width:180px;font-size:18px;font-weight:700" value="${fi(N(u.rev))}" onchange="P('rev',this.value)"><em>원</em></div></label></div>`:''}
 ${u.src==='qty'?`<div class="fields">${S.menus.map(m=>`<label class="fld"><span>${esc(m.name)}</span><div class="unit"><input class="num sm" value="${u.qty[m.id]||''}" placeholder="0" onchange="UI.pnl.qty['${m.id}']=this.value;render()"><em>개</em></div></label>`).join('')}</div>`:''}
 ${u.src==='month'?(months.length?`<div class="fields">${sel}</div>`:'<div class="empty" style="padding:12px">저장된 판매 기록이 없습니다. “판매 입력” 탭에서 먼저 입력하세요.</div>'):''}
 <p class="mute small" style="margin:12px 0 0">${note}</p>
@@ -2112,7 +2113,7 @@ const marginRate=base?(()=>{const lo=base*0.98,hi=base*1.02;return (pnl(hi,rate,
 const custom=(()=>{const rq=revForNet(target,rate,cm,{labor:delta}),rr=rq?pnl(rq,rate,cm,{labor:delta}):null;return {rq,rr,labTotal:L0+delta,labRatio:rq?pct(L0+delta,rq):0}})();
 return head('목표 순이익 역산','원하는 월 순이익을 정하면 필요한 매출을 거꾸로 계산하고, 그 매출에서 각 비용의 비중이 어떻게 바뀌는지 보여 줍니다. 인건비를 줄일지, 늘려서 매출을 키울지도 비교합니다.',ymPick(cm,'setGoalM'),helpOf('goal'))+
 `<div class="card"><div class="fields" style="align-items:flex-start">
-<label class="fld"><span>목표 월 순이익</span><div class="unit"><input class="num" style="width:190px;font-size:18px;font-weight:700" value="${fmt(target)}" data-i onchange="setGoal(this.value)"><em>원</em></div></label>
+<label class="fld"><span>목표 월 순이익</span><div class="unit"><input class="num" style="width:190px;font-size:18px;font-weight:700" value="${fi(target)}" onchange="setGoal(this.value)"><em>원</em></div></label>
 <label class="fld"><span>월 영업일</span><div class="unit"><input class="num sm" value="${days}" onchange="setGoalDays(this.value)"><em>일</em></div>
 <span class="mute small">${manual?'직접 지정한 값 · <a href="#" onclick="setGoalDays(\'\');return false">자동으로 되돌리기</a>':`${cm} 달력 기준 자동 계산 (영업 요일 ${[...openDaysSet()].sort().map(d=>DOW[d]).join('')}${(()=>{const ex=Object.keys(S.openExtra||{}).filter(d=>monthOf(d)===cm).length,off=Object.keys(S.openOff||{}).filter(d=>monthOf(d)===cm).length;return (ex?' + 단발 '+ex+'일':'')+(off?' − 휴무 '+off+'일':'')})()})`}</span></label>
 <div class="fld"><span>비용 기준</span><div class="mute" style="padding:9px 0">${cm} ${st.exact?'(이 달에 저장된 값)':st.fromMonth?`(${st.fromMonth} 값 적용)`:'(기본값)'}</div></div></div></div>
@@ -2139,7 +2140,7 @@ ${rows.map(r=>`<tr><td><b>${r.label}</b><div class="mute small">${r.desc}</div><
 </table></div>
 ${unit?`<div class="tip ln">💡 <b>인건비를 1원 더 쓰면, 같은 목표 순이익을 지키기 위해 매출이 약 ${unit.toFixed(2)}원 더 필요합니다.</b><br>매출 100원이 늘 때 비용·세금을 빼고 남는 순이익이 약 ${(marginRate*100).toFixed(0)}원이기 때문입니다.<br>· <b>월 ${won(100000)}을 더 쓰려면 ${won(unit*100000)}의 추가 매출이 생겨야 본전</b>입니다.<br>· 월 ${won(100000)}을 줄이면 같은 이익을 위해 필요한 매출이 ${won(unit*100000)} 줄어듭니다.</div>`:''}
 <div class="sec" style="margin-top:20px">직접 넣어서 비교하기</div>
-<div class="fields"><label class="fld"><span>월 인건비 증감 (줄이면 −)</span><div class="unit"><input class="num" value="${fmt(delta)}" data-i data-neg onchange="setGoalLabor(this.value)"><em>원</em></div></label></div>
+<div class="fields"><label class="fld"><span>월 인건비 증감 (줄이면 −)</span><div class="unit"><input class="num" value="${fi(delta)}" data-neg onchange="setGoalLabor(this.value)"><em>원</em></div></label></div>
 ${custom.rq?`<div class="kpis"><div class="kpi"><small>필요 월 매출</small><b>${won(custom.rq)}</b><span>${custom.rq-base>=0?'+':''}${won(custom.rq-base)} (지금 대비)</span></div>
 <div class="kpi"><small>그때 월 인건비</small><b>${won(custom.labTotal)}</b><span>매출의 ${pf(custom.labRatio)}</span></div>
 <div class="kpi"><small>그때 하루 판매</small><b>${bowls(custom.rq)}</b><span>영업일 ${days}일 기준</span></div></div>`:''}
@@ -2212,7 +2213,7 @@ const wu=weeklyUsage(),total=rows.length;
 const fmtLeft=r=>r.left===null?'-':r.left>=100?'100일+':(r.left<10?r.left.toFixed(1):Math.round(r.left))+'일';
 const unitQ=(r,v)=>v===null?'-':fn(Math.round(v*10)/10)+r.g.unit;
 const tr=list.map(r=>`<tr><td><b>${esc(r.g.name)}</b>${C?`<div class="mute small">${esc(r.g.vendor||'')}</div>`:''}${riseTag(r.g)}</td>
-<td data-v="${r.has?r.qty:''}"><div class="unit end nw"><button class="ic" title="-" onclick="adjStock('${r.g.id}',-${stockStep(r)})">−</button><input class="num" style="width:100px" value="${r.has?fn(r.cnt):''}" placeholder="실사값" onchange="setStock('${r.g.id}',this.value)"><em>${esc(r.g.unit)}</em><button class="ic" title="+" onclick="adjStock('${r.g.id}',${stockStep(r)})">＋</button></div>${r.at?`<div class="mute small" style="text-align:right">${r.at.slice(5)}에 센 값${r.used>0||r.got>0?` · 지금 약 <b style="color:var(--ink)">${unitQ(r,Math.round(r.qty))}</b>`:''}</div>${r.used>0||r.got>0?`<div class="mute small" style="text-align:right">판매 −${fmt(r.used)}${r.got>0&&C?` · 구매 +${fmt(r.got)}`:''}</div>`:''}`:''}</td>
+<td data-v="${r.has?r.qty:''}"><div class="unit end nw"><button class="ic" title="-" onclick="adjStock('${r.g.id}',-${stockStep(r)})">−</button><input class="num" style="width:100px" value="${r.has?fi(r.cnt):''}" placeholder="실사값" onchange="setStock('${r.g.id}',this.value)"><em>${esc(r.g.unit)}</em><button class="ic" title="+" onclick="adjStock('${r.g.id}',${stockStep(r)})">＋</button></div>${r.at?`<div class="mute small" style="text-align:right">${r.at.slice(5)}에 센 값${r.used>0||r.got>0?` · 지금 약 <b style="color:var(--ink)">${unitQ(r,Math.round(r.qty))}</b>`:''}</div>${r.used>0||r.got>0?`<div class="mute small" style="text-align:right">판매 −${fmt(r.used)}${r.got>0&&C?` · 구매 +${fmt(r.got)}`:''}</div>`:''}`:''}</td>
 <td class="nw">${r.use.perWeek>0?unitQ(r,r.use.perWeek):'<span class="mute">-</span>'}</td>
 <td class="nw"><b>${fmtLeft(r)}</b></td>
 <td><span class="tag ${ST[r.st][1]}">${ST[r.st][0]}</span></td>
@@ -2323,7 +2324,7 @@ return `<div class="card"><div class="card-h"><h2>재료 구매 입력</h2></div
 <div class="fields">
 <label class="fld"><span>재료</span><select onchange="setPriceForm('ingId',this.value)">${gall.map(x=>`<option value="${x.id}" ${x.id===f.ingId?'selected':''}>${esc(x.name)} (${sameIngs(x).size>1&&x.vendor?esc(x.vendor):esc(x.unit)})</option>`).join('')}</select></label>
 <label class="fld"><span>구매처</span><input list="vendors" value="${esc(f.vendor||'')}" placeholder="예: OO정육" onchange="buyTyped('vendor',this.value)"><datalist id="vendors">${[...new Set([...gall.map(x=>x.vendor),...S.prices.map(p=>p.vendor)].filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist></label>
-<label class="fld"><span>구매 가격 (전체 금액)</span><div class="unit"><input class="num" value="${esc(f.price||'')}" data-i placeholder="0" oninput="buyTyped('price',this.value)"><em>원</em></div></label>
+<label class="fld"><span>구매 가격 (전체 금액)</span><div class="unit"><input class="num" value="${esc(f.price||'')}" placeholder="0" oninput="buyTyped('price',this.value)"><em>원</em></div></label>
 <label class="fld"><span>구매 양</span><div class="unit"><input id="buyQty" class="num sm" value="${esc(f.qty||'')}" placeholder="0" onchange="setPriceForm('qty',this.value)"><em>${esc(g.unit)}</em></div></label>
 <label class="fld"><span>구매일</span><input type="date" max="${today()}" value="${f.date}" onchange="if(!KBD)setPriceForm('date',this.value);else UI.price.form.date=this.value" onblur="if(KBD)setPriceForm('date',this.value)"></label>
 <button class="btn p" onclick="addPrice()">구매 추가</button></div>
@@ -2339,7 +2340,7 @@ ${st&&recent.length?`<details style="margin-top:14px"><summary style="cursor:poi
 /* 지난 구매를 입력칸에 그대로 채운다. 날짜는 오늘로 두고, 바로 고칠 수 있게 양 칸을 선택해 둔다 */
 function copyBuy(id){
 const p=S.prices.find(x=>x.id===id);if(!p)return;
-UI.price.form={...UI.price.form,ingId:p.ingId,vendor:p.vendor||'',price:fn(p.price),qty:fn(p.qty),date:today(),add:true,unit:pUnit(p),auto:false};UI.price.err='';render();
+UI.price.form={...UI.price.form,ingId:p.ingId,vendor:p.vendor||'',price:fi(p.price),qty:fi(p.qty),date:today(),add:true,unit:pUnit(p),auto:false};UI.price.err='';render();
 setTimeout(()=>{const e=document.getElementById('buyQty');if(e){e.scrollIntoView({block:'nearest'});e.focus();e.select()}},30);
 }
 function toggleBuy(){UI.stock.buy=!UI.stock.buy;UI.price.err='';render()}
