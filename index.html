@@ -111,6 +111,9 @@ input::placeholder{color:#A4ABBA}
 input,select{height:40px}
 .tight input,.detail input,.detail select{height:36px}
 input.num{text-align:right;width:124px}input.sm{width:78px}
+th.so{cursor:pointer;user-select:none}.tbl:not(.tall) th.so{position:relative}th.so:hover,th.so[aria-sort$=ending]{color:var(--acc)}
+th.so::after{content:'↕';position:absolute;right:1px;top:50%;transform:translateY(-50%);font-size:9px;opacity:.45}th.so:first-child::after,th.so[style*=center]::after{position:static;display:inline-block;transform:none;margin-left:4px}
+th.so[aria-sort=ascending]::after{content:'▲';opacity:1}th.so[aria-sort=descending]::after{content:'▼';opacity:1}
 .tight td,.tight th{padding-left:8px;padding-right:8px}
 .tight input.num{width:96px}.staff td .mute.small{line-height:1.45}.staff td:nth-child(3) .small{max-width:190px;margin-left:auto}
 @container app (max-width:900px){.staff td,.staff th,.stk td,.stk th{padding-left:4px;padding-right:4px}.staff td:first-child input{width:92px!important}.staff td:nth-child(3) .small{max-width:128px}.staff td:nth-child(2) .small{max-width:112px;margin-left:auto}.staff input.num{width:92px;padding-left:6px;padding-right:8px}.staff input.sm{width:44px}.stk input.num{width:70px;padding-left:4px;padding-right:8px}.stk input.sm{width:44px}.stk td:nth-child(n+3),.stk th:nth-child(n+3){padding-left:3px;padding-right:3px}}
@@ -1029,6 +1032,62 @@ const seg=(opts,cur,fnName,cls='')=>`<div class="seg ${cls}">${opts.map(([k,l])=
 const rateColor=r=>r>0.35?'var(--neg)':r>0.30?'var(--warn)':'var(--pos)';
 const gauge=(r,has=true)=>has?`<div class="rate"><span class="${r>0.35?'neg':''}">${pf(r*100)}</span><div class="gauge" title="목표 30% · 상한 35%"><i style="width:${Math.min(100,r/0.5*100)}%;background:${rateColor(r)}"></i></div></div>`:'<span class="mute">-</span>';
 let lastTab=null;
+/* ---- 표 제목 정렬 ----
+화면을 그린 뒤 보이는 글자를 기준으로 줄을 옮긴다. UI.tsort[화면|표의 첫 제목]={c:열,d:1 오름/-1 내림}. 누를 때마다 오름→내림→원래 순서.
+화면에 보이는 값만 쓰므로 권한으로 가린 값은 순서로도 드러나지 않는다. 합계·순이익 줄은 맨 아래, 매출액 줄은 맨 위, 빈 값('-')은 늘 뒤에 둔다.
+표 안에서 값을 고치는 동안(THOLD)은 줄이 튀지 않게 직전 순서(TORD)를 지키고, 표 밖을 누른 뒤 다시 그릴 때 새로 정렬한다 */
+let THOLD=false;const TORD={};
+const tKey=t=>tab+'|'+t.rows[0].cells[0].textContent.trim();
+const T_RANK={'부족':1,'주의':2,'안전':3,'사용 없음':4,'미입력':5};
+function cellVal(td){
+if(!td||td.colSpan>1)return null;
+if(td.dataset.v!==undefined)return td.dataset.v===''?null:td.dataset.v;
+const f=td.querySelector('input,select');
+if(f)return f.type==='checkbox'?(f.checked?'1':'0'):f.tagName==='SELECT'?(f.selectedOptions[0]||{}).textContent||null:f.value.trim()||(/^\d/.test(f.placeholder)?f.placeholder:null);
+const x=td.textContent.replace(/\s+/g,' ').trim().replace(/^[▶▼▸▾▲]\s*(?=[^\d\s])/,'');
+return !x||x==='-'||x==='✕'||x==='신규'?null:T_RANK[x]?String(T_RANK[x]):x;
+}
+const cellNum=x=>{const m=/^([+\-−▲▼]?)\s*(\d[\d,]*(?:\.\d+)?)/.exec(x);return m?parseFloat(m[2].replace(/,/g,''))*(/[-−▼]/.test(m[1])?-1:1):null};
+const cellAt=(r,c)=>{let n=0;for(const td of r.cells){if(c<n+td.colSpan)return td;n+=td.colSpan}return null};
+const rowId=tr=>{const m=/\('([a-z0-9_-]{4,})'/.exec([...tr.querySelectorAll('[onclick],[onchange]')].map(e=>(e.getAttribute('onclick')||'')+(e.getAttribute('onchange')||'')).join(' '));return m&&!/^\d{4}-/.test(m[1])?m[1]:tr.cells[0].textContent.trim()};
+function sortTables(app){
+const o=UI.tsort||(UI.tsort={});
+app.querySelectorAll('.tbl>table').forEach(t=>{
+const h=t.rows[0];if(!h||h.cells[0].tagName!=='TH'||t.rows.length<2)return;
+const k=tKey(t),st=o[k];
+[...h.cells].forEach((th,i)=>{if(!th.textContent.trim())return;const on=st&&st.c===i;th.classList.add('so');th.tabIndex=0;th.title=!on?'누르면 오름차순으로 정렬합니다':st.d>0?'누르면 내림차순으로 정렬합니다':'누르면 원래 순서로 돌아갑니다';
+th.setAttribute('aria-sort',on?(st.d>0?'ascending':'descending'):'none')});
+if(!st||!h.cells[st.c])return;
+const top=[],end=[],G=[],seen={};
+[...t.rows].slice(1).forEach(r=>{
+if(r.cells.length===1&&r.cells[0].colSpan>1){(G.length?G[G.length-1].rows:end).push(r);return} /* 펼친 상세 줄은 주인 줄과 함께 움직인다 */
+if(r.classList.contains('total')){end.push(r);return}
+if(r.cells[0].textContent.trim()==='매출액'){top.push(r);return}
+const id=rowId(r);seen[id]=(seen[id]||0)+1;G.push({rows:[r],id:id+'#'+seen[id],v:cellVal(cellAt(r,st.c))})});
+const vs=G.filter(g=>g.v!==null),num=vs.every(g=>cellNum(g.v)!==null&&!/^\d{4}-\d\d/.test(g.v));
+if(num)vs.forEach(g=>{g.v=cellNum(g.v)});
+const cmp=(a,b)=>a.v===null||b.v===null?(a.v===null)-(b.v===null):(num?a.v-b.v:a.v.localeCompare(b.v,'ko',{numeric:true}))*st.d;
+const old=THOLD&&TORD[k];
+if(old){const at=g=>{const i=old.indexOf(g.id);return i<0?1e9:i};G.sort((a,b)=>at(a)-at(b)||0)}else G.sort(cmp);
+TORD[k]=G.map(g=>g.id);
+h.parentNode.append(...top,...G.flatMap(g=>g.rows),...end);
+});
+/* 위쪽 '정렬' 버튼과 겹치지 않게: 제목으로 정렬 중이면 버튼의 선택 표시를 끈다 */
+if((tab==='master'&&o['master|메뉴명'])||(tab==='menus'&&o['menus|메뉴']))app.querySelectorAll('.seg button').forEach(b=>{if(/setSort(Key|Dir)/.test(b.getAttribute('onclick')||''))b.classList.remove('on')});
+}
+function sortBy(th){
+const t=th.closest('table'),k=tKey(t),i=th.cellIndex,o=UI.tsort||(UI.tsort={}),s=o[k];
+if(!s||s.c!==i)o[k]={c:i,d:1};else if(s.d>0)s.d=-1;else delete o[k];
+THOLD=false;delete TORD[k];const n=[...document.querySelectorAll('#app .tbl>table')].indexOf(t),key=!!KBD;render();
+if(key){const x=document.querySelectorAll('#app .tbl>table')[n];if(x&&x.rows[0].cells[i])x.rows[0].cells[i].focus()}
+}
+if(typeof document!=='undefined'&&document.addEventListener){
+const hold=e=>{THOLD=!!(e.target.closest&&e.target.closest('.tbl td'))};
+document.addEventListener('mousedown',hold,true);document.addEventListener('keydown',hold,true);
+const hit=e=>e.target.closest&&e.target.closest('th.so');
+document.addEventListener('click',e=>{const th=hit(e);if(th)sortBy(th)});
+document.addEventListener('keydown',e=>{const th=(e.key==='Enter'||e.key===' ')&&hit(e);if(th){e.preventDefault();sortBy(th)}});
+}
 function render(){
 if(MDOWN){if(!PENDING){PENDING=true;setTimeout(()=>{if(PENDING){MDOWN=false;render()}},1500)}return} /* 아래 MDOWN 설명 참고 */
 PENDING=false;CL.wait=false;
@@ -1043,6 +1102,8 @@ const fp=focusPos(app);
 const opened=lastTab===tab?[...app.querySelectorAll('details')].map(d=>d.open):[];
 app.innerHTML=banners()+v;
 [...app.querySelectorAll('details')].forEach((d,i)=>{if(opened[i])d.open=true});
+if(lastTab!==tab)THOLD=false;
+sortTables(app);
 focusRestore(app,fp);
 document.getElementById('bk').innerHTML=backupNote();
 drawToast();
@@ -1181,8 +1242,9 @@ S.menus=S.menus.filter(x=>x.id!==id);UI.menuSel=null;save();render();return true
 }
 function openRecipe(id){UI.menuSel=id;const m=S.menus.find(x=>x.id===id);
 if(m&&!serveMatch(m,UI.msort.serve))UI.msort.serve='all';go('menus')}
-function setSortKey(k){UI.msort.key=k;render()}
-function setSortDir(d){UI.msort.dir=d;render()}
+const clearTS=()=>{if(UI.tsort){delete UI.tsort['master|메뉴명'];delete UI.tsort['menus|메뉴']}};
+function setSortKey(k){clearTS();UI.msort.key=k;render()}
+function setSortDir(d){clearTS();UI.msort.dir=d;render()}
 function setServeFilter(s){UI.msort.serve=s;render()}
 /* '메뉴' / '메뉴별 재료/원가' 두 탭이 같은 필터·정렬 상태(UI.msort)를 공유한다. 한쪽에서 바꾸면 다른 쪽에도 그대로 적용된다.
 원가 데이터가 없는 메뉴(재료 미등록, 판매가 0)는 원가율·원가·마진 정렬에서 항상 맨 뒤 */
@@ -1634,7 +1696,7 @@ R&&C&&['이익 비중','가게가 벌어들인 매출총이익 중에서 그 메
 R&&C&&F&&['추정 순이익','‘월별’에서만 보입니다. 재료비, 월세, 인건비, 세금까지 모두 뺀 금액입니다. ‘진행 중’인 달은 월세와 인건비가 한 달 치 모두 빠져 실제보다 나빠 보입니다.'],
 C&&['원가 절감 포인트','돈이 많이 들어간 재료부터 보여 드립니다. ‘단가 10% 인하 시 절감’은 그 재료를 10% 싸게 샀다면 아꼈을 금액입니다.']]],
 stock:(R,C)=>['재고 관리','어떤 재료가 며칠 뒤에 떨어질지 미리 알려 드리는 화면입니다. 남은 양만 세어 넣으시면 나머지는 자동으로 계산합니다.',['이렇게 쓰세요',
-['1. 처음 한 번','재료를 세어 ‘현재 재고’에 적으세요. 단위는 칸 옆에 적힌 글자를 따라 주세요.','예: 대파가 3kg 있고 단위가 g이면 3000'],
+['1. 처음 한 번','재료를 세어 ‘현재 재고’에 적으세요. 단위는 칸 옆에 적힌 글자를 따라 주세요.','하루 장사를 마친 뒤에 세어 주세요. 센 날의 판매는 이미 빠진 것으로 보고, 다음 날 판매부터 자동으로 뺍니다.','예: 대파가 3kg 있고 단위가 g이면 3000'],
 ['2. 그다음부터','판매를 입력하면 쓴 만큼 자동으로 줄어듭니다.','재료를 새로 사면 ‘재료 가격 변동’에 적어 주세요. 산 만큼 더해집니다. 재고를 센 날에 산 재료는 센 양에 포함해 주세요.'],
 ['3. 주문하기 전','버린 재료나 서비스로 나간 음식은 알 수 없어서 실제와 조금씩 차이가 납니다. 주문 전에 한 번 더 세어 고쳐 주시면 가장 정확합니다.'],
 ['− ＋ 버튼','양을 조금씩 고칠 때 쓰세요. 누르면 오늘 센 값으로 저장됩니다.'],
@@ -2073,7 +2135,7 @@ const wu=weeklyUsage(),total=rows.length;
 const fmtLeft=r=>r.left===null?'-':r.left>=100?'100일+':(r.left<10?r.left.toFixed(1):Math.round(r.left))+'일';
 const unitQ=(r,v)=>v===null?'-':fn(Math.round(v*10)/10)+r.g.unit;
 const tr=list.map(r=>`<tr><td><b>${esc(r.g.name)}</b>${C?`<div class="mute small">${esc(r.g.vendor||'')}</div>`:''}</td>
-<td><div class="unit end nw"><button class="ic" title="-" onclick="adjStock('${r.g.id}',-${stockStep(r)})">−</button><input class="num" style="width:100px" value="${r.has?fn(r.cnt):''}" placeholder="실사값" onchange="setStock('${r.g.id}',this.value)"><em>${esc(r.g.unit)}</em><button class="ic" title="+" onclick="adjStock('${r.g.id}',${stockStep(r)})">＋</button></div>${r.at?`<div class="mute small" style="text-align:right">${r.at.slice(5)}에 센 값${r.used>0||r.got>0?` · 지금 약 <b style="color:var(--ink)">${unitQ(r,Math.round(r.qty))}</b>`:''}</div>${r.used>0||r.got>0?`<div class="mute small" style="text-align:right">판매 −${fmt(r.used)}${r.got>0&&C?` · 구매 +${fmt(r.got)}`:''}</div>`:''}`:''}</td>
+<td data-v="${r.has?r.qty:''}"><div class="unit end nw"><button class="ic" title="-" onclick="adjStock('${r.g.id}',-${stockStep(r)})">−</button><input class="num" style="width:100px" value="${r.has?fn(r.cnt):''}" placeholder="실사값" onchange="setStock('${r.g.id}',this.value)"><em>${esc(r.g.unit)}</em><button class="ic" title="+" onclick="adjStock('${r.g.id}',${stockStep(r)})">＋</button></div>${r.at?`<div class="mute small" style="text-align:right">${r.at.slice(5)}에 센 값${r.used>0||r.got>0?` · 지금 약 <b style="color:var(--ink)">${unitQ(r,Math.round(r.qty))}</b>`:''}</div>${r.used>0||r.got>0?`<div class="mute small" style="text-align:right">판매 −${fmt(r.used)}${r.got>0&&C?` · 구매 +${fmt(r.got)}`:''}</div>`:''}`:''}</td>
 <td class="nw">${r.use.perWeek>0?unitQ(r,r.use.perWeek):'<span class="mute">-</span>'}</td>
 <td class="nw"><b>${fmtLeft(r)}</b></td>
 <td><span class="tag ${ST[r.st][1]}">${ST[r.st][0]}</span></td>
@@ -2504,7 +2566,7 @@ ${n?`<details style="margin-top:14px"><summary class="small" style="cursor:point
 /* ---- 새로고침 ----
 화면을 떠날 때 시각(AWAY)과 보던 화면(VIEW)을 이 창에만 적어 둔다(sessionStorage). 1분 안에 같은 창에서 다시 열리면 새로고침으로 보고 로그인과 화면을 이어 간다.
 창을 닫으면 지워지고, 닫은 창을 나중에 되살려도 1분이 지났으면 로그인부터 한다. 폰에서 다른 앱에 다녀오느라 브라우저가 화면을 다시 불러온 경우('h')는 자리 비움 시간(RELOCK_MIN)까지 이어 준다 */
-const AWAY='store-pnl-away',VIEW='store-pnl-view',VIEW_KEYS=['pnl','sale','trend','menuSel','msort','set','goal','stock','cmp','price','ingSel','alt','rhOpen','target'];
+const AWAY='store-pnl-away',VIEW='store-pnl-view',VIEW_KEYS=['pnl','sale','trend','menuSel','msort','set','goal','stock','cmp','price','ingSel','alt','rhOpen','target','tsort'];
 let _gone=false,RESUMING=false;
 const forget=()=>{try{Object.keys(sessionStorage).forEach(k=>{if(k===AWAY||k===VIEW||/^firebase:/.test(k))sessionStorage.removeItem(k)})}catch(e){}};
 function markAway(k){if(!CLOUD||!(CL.ready||RESUMING))return;
