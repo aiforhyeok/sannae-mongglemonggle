@@ -157,6 +157,7 @@ th.so[aria-sort=ascending]::after{content:'▲';opacity:1}th.so[aria-sort=descen
 .ph>div:last-child{margin-left:auto}.ph>div:first-child{flex:1 1 0;min-width:min(100%,270px)}.help-tr{position:absolute;right:22px;top:20px}
 @media(hover:hover){.help:hover .pop{display:block}#app:has(.help.on) .help:not(.on) .pop{display:none}.help:not(.on):hover>button{border-color:var(--acc);color:var(--acc)}}
 .ex dd>span,.pop .lead,p.small,div.small,p.mute,div.mute,.stat small,.tip,.note{text-wrap:balance}
+.rise{margin-top:3px;font-size:12px;font-weight:650;color:var(--warn);white-space:nowrap}.warnc{color:var(--warn)}
 p.ln{line-height:1.75}.tip.ln{line-height:1.75}
 .mute{color:var(--mute)}.small{font-size:12.5px}.pos{color:var(--pos)}.neg{color:var(--neg)}
 .tag{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:650;white-space:nowrap;vertical-align:middle}
@@ -781,7 +782,48 @@ if(!hasG('sales'))return [...ids].some(id=>S.first&&S.first[id]&&S.first[id]<fro
 return Object.keys(S.sales).some(k=>keyRange(k)[0]<from&&Object.keys(S.sales[k]).some(id=>ids.has(id)))}
 /* 가격·양·수율 변경. 처음 입력하는 값이거나 지난 판매가 없으면 '처음부터'를 고치고, 아니면 from부터의 줄을 만든다.
 dated=true(구매 기록에서 온 가격)는 지난 판매가 없어도 날짜를 남긴다. 반환값: 날짜가 붙은 줄이 생겼으면 true */
+/* ---- 평균 단가 ----
+구매 기록 p에는 살 당시 남은 양(left)과 그때 기준이 된 재고 센 시각(ca,ct)을 함께 적는다. 평균 = (left×그때 단가 + 구매 금액) ÷ (left + 구매 양).
+구매로 생긴 가격 이력에는 avg 표시를 하고, 구매를 늦게 적거나 지우면 avg 줄을 걷어 내고 날짜순으로 다시 계산한다(was=같은 날 있던 직접 입력 값).
+가격을 사람이 직접 고치면 그때까지의 평균은 확정(fx)하고 다시 계산하지 않는다. left가 없는 예전 기록은 원가에 영향을 주지 않는다 */
+const rawU=e=>N(e.qty)>0?N(e.price)/N(e.qty):0; /* 수율을 나누지 않은 구매 단가 */
+const pOrd=(a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.t||0)-(b.t||0);
+const avgBuys=g=>S.prices.filter(p=>p.ingId===g.id&&p.left!==undefined&&!p.fx&&!(p.t<g.fz)).sort(pOrd); /* fz=직접 고친 시각 */
+function freezeAvg(g){histOf(g).forEach(e=>{delete e.avg;delete e.was});avgBuys(g).forEach(p=>{p.fx=1});if(S.prices.some(p=>p.ingId===g.id)||!hasG('buyq'))g.fz=Date.now()}
+function leftBefore(g,p){
+const s=S.stock[g.id]||{};if(s.qty===undefined||s.qty===null||s.qty==='')return 0;
+const c=N(s.qty);if(!addsTo(p,s))return Math.max(0,c-N(p.qty)); /* 이미 센 양에 들어 있는 구매 */
+const y=addDays(p.date,-1),used=y>s.at?Math.max(0,usedSince(g,s.at)-usedSince(g,y)):0;
+return Math.max(0,c-used+S.prices.filter(q=>q!==p&&q.id!==p.id&&q.ingId===g.id&&addsTo(q,s)&&pOrd(q,p)<0).reduce((a,q)=>a+N(q.qty),0));
+}
+const avgUnit=(left,cu,price,qty)=>cu>0?(left*cu+price)/(left+qty):price/qty;
+function recalcAvg(g){
+g.hist=histOf(g).filter(e=>!e.avg||e.was||!e.from).map(e=>e.was?{from:e.from,...e.was}:e);
+avgBuys(g).forEach(p=>{
+const c=priceAt(g,p.date);if(!(N(c.price)>0)){Object.assign(c,{price:N(p.price),qty:N(p.qty)});p.fx=1;return}
+const u=avgUnit(N(p.left),rawU(c),N(p.price),N(p.qty)),v={price:Math.round(u*N(p.qty)*100)/100,qty:N(p.qty)};
+if(c.from===p.date){if(!c.avg)c.was=pickP(c);Object.assign(c,v,{avg:1})}else{g.hist.push({...pickP(c),...v,from:p.date,avg:1});g.hist.sort((a,b)=>a.from<b.from?-1:1)}});
+tidyHist(g);
+}
+/* p를 넣거나(+1) 뺄 때(-1), 그보다 나중에 산 기록에 적힌 '남은 양'도 그만큼 고친다 */
+function shiftLeft(g,p,sign){S.prices.forEach(q=>{if(q!==p&&q.ingId===g.id&&q.left!==undefined&&q.ca&&pOrd(p,q)<0&&addsTo(p,{at:q.ca,t:q.ct}))q.left=Math.max(0,N(q.left)+sign*N(p.qty))})}
+/* ---- 원가 상승 의심 ----
+먼저 산 것부터 쓴다고 보고 지금 남은 재고가 언제 산 것인지 따진다. 남은 것을 산 순서로 둘로 나눴을 때 뒤쪽 평균이 앞쪽보다 20% 이상 비싸고, 적은 쪽도 남은 양의 10% 이상이면 표시한다. 싼 것을 다 쓰면 사라진다 */
+const RISE_PCT=20,RISE_MIN=.1;let RISE=null;
+function rising(g){
+if(!see('cost')||!['buyq','buys','stock','sales'].every(hasG))return false;
+if(!RISE)RISE=new Map(stockRows().map(r=>[r.g.id,r.has&&r.qty>0?r.qty:0]));
+let left=RISE.get(g.id)||0;if(!left)return false;
+const L=[],ps=S.prices.filter(p=>p.ingId===g.id&&p.date<=today()&&N(p.qty)>0&&N(p.price)>0).sort(pOrd);if(!ps.length)return false;const tot=left;
+for(let i=ps.length-1;i>=0&&left>0;i--){const q=Math.min(left,N(ps[i].qty));L.unshift([q,pUnit(ps[i])]);left-=q}
+if(left>0){const u=rawU(priceAt(g,addDays(ps[0].date,-1)));if(u>0)L.unshift([left,u])}
+const av=a=>{const q=a.reduce((x,l)=>x+l[0],0);return [q,a.reduce((x,l)=>x+l[0]*l[1],0)/q]};
+for(let k=1;k<L.length;k++){const [qa,ua]=av(L.slice(0,k)),[qb,ub]=av(L.slice(k));if(Math.min(qa,qb)>=tot*RISE_MIN&&ub>=ua*(1+RISE_PCT/100)-1e-9)return true}
+return false;
+}
+const riseTag=g=>g&&rising(g)?'<div class="rise">▲ 원가 상승 의심</div>':'';
 function changeIng(g,patch,from=today(),dated=false){
+freezeAvg(g);
 const h=histOf(g),cur=priceAt(g,from),first=!(N(cur.price)>0);
 if(first){Object.assign(cur,patch);g.setAt=today()}
 else if(cur.from===from||(!dated&&(g.setAt===today()||!usedBefore(g,from))))Object.assign(cur,patch);
@@ -822,7 +864,7 @@ return n;
 
 /* 판매일 기준 1인분 원가. 가격이나 레시피가 바뀐 날들로 기간을 나눠 (메뉴, 구간)마다 한 번만 계산한다. 저장·다시 그리기 때 비운다 */
 let COST={cuts:null,map:new Map()};
-function clearCost(){COST={cuts:null,map:new Map()}}
+function clearCost(){RISE=null;COST={cuts:null,map:new Map()}}
 function cutsOf(){if(!COST.cuts)COST.cuts=[...new Set([...S.ingredients.flatMap(histOf),...S.menus.flatMap(rhistOf)].map(e=>e.from))].filter(Boolean).sort();return COST.cuts}
 function menuCostAt(m,d){
 const n=cutsOf().filter(c=>c<=d).length,key=m.id+'|'+n;
@@ -1323,7 +1365,7 @@ const c=menuCost(m),tgt=UI.target||30,R=see('rev'),C=see('cost'),nm=o=>esc(o.nam
 return `<div class="detail">
 <div class="tbl"><table><tr><th>재료${C?' (구매처)':''}</th><th>1인분 사용량</th>${C?'<th>구매 단가</th><th>원가</th><th>원가 비중</th>':''}<th></th></tr>
 ${m.recipe.map((l,i)=>{const g=ing(l.ingId),lc=lineCost(l);
-return `<tr><td><select onchange="setLine('${m.id}',${i},'ingId',this.value)">${S.ingredients.filter(o=>!o.gone||o.id===l.ingId).map(o=>`<option value="${o.id}" ${o.id===l.ingId?'selected':''}>${nm(o)}</option>`).join('')}</select></td>
+return `<tr><td><select onchange="setLine('${m.id}',${i},'ingId',this.value)">${S.ingredients.filter(o=>!o.gone||o.id===l.ingId).map(o=>`<option value="${o.id}" ${o.id===l.ingId?'selected':''}>${nm(o)}</option>`).join('')}</select>${riseTag(g)}</td>
 <td><input class="num sm" value="${fn(l.qty)}" onchange="setLine('${m.id}',${i},'qty',this.value)"> ${g?esc(g.unit):''}</td>
 ${C?`<td class="mute">${g?fn(unitCost(g))+'원/'+esc(g.unit)+(g.yield<100?` (수율 ${g.yield}%)`:''):'-'}</td><td>${won(lc)}</td>
 <td><div class="rate"><span class="mute">${pf(pct(lc,c))}</span><div class="bar" style="min-width:70px"><i style="width:${pct(lc,c)}%;background:var(--acc)"></i></div></div></td>`:''}
@@ -1365,7 +1407,7 @@ save();render()}
 /* 가격 이력 펼치기·수정. i는 hist 안의 순번(0=처음부터) */
 function toggleIngHist(id){UI.ingSel=UI.ingSel===id?null:id;render()}
 function setHist(id,i,k,v){
-const g=ing(id),e=g.hist[i];if(!e)return;
+const g=ing(id),e=g.hist[i];if(!e)return;freezeAvg(g);
 if(k==='from'){
 if(v===e.from)return;
 if(!/^\d{4}-\d{2}-\d{2}$/.test(v)||v>today()){alert('적용 시작일은 오늘까지의 날짜로 입력하세요.');render();return}
@@ -1373,9 +1415,9 @@ if(g.hist.some((x,j)=>j!==i&&x.from===v)){alert('같은 날짜에 시작하는 �
 e.from=v;
 }else e[k]=Math.max(0,N(v))||(k==='price'?0:k==='qty'?1:100);
 tidyHist(g);save();render()}
-function delHist(id,i){const g=ing(id);if(i<1||!g.hist[i])return;undoable(`${g.name}의 ${g.hist[i].from} 가격을 지웠습니다.`);g.hist.splice(i,1);tidyHist(g);save();render()}
+function delHist(id,i){const g=ing(id);if(i<1||!g.hist[i])return;freezeAvg(g);undoable(`${g.name}의 ${g.hist[i].from} 가격을 지웠습니다.`);g.hist.splice(i,1);tidyHist(g);save();render()}
 /* i번째 가격을 바로 앞 기간에도 적용(앞줄의 값이 잘못 적은 것이었을 때) */
-function backfillHist(id,i){const g=ing(id);if(i<1||!g.hist[i])return;undoable(`${g.name}의 ${g.hist[i].from} 가격을 그 앞 기간에도 적용했습니다.`);
+function backfillHist(id,i){const g=ing(id);if(i<1||!g.hist[i])return;freezeAvg(g);undoable(`${g.name}의 ${g.hist[i].from} 가격을 그 앞 기간에도 적용했습니다.`);
 g.hist[i-1]={...g.hist[i],from:g.hist[i-1].from};g.hist.splice(i,1);tidyHist(g);save();render()}
 function histDetail(g){
 const h=histOf(g);
@@ -1401,9 +1443,9 @@ function viewIngs(){
 return head('재료/구매처','구매 가격 ÷ 구매 양으로 단가를 자동 계산합니다. 같은 재료를 여러 곳에서 사면 구매처별로 따로 등록해 단가를 비교하세요.',
 '<button class="btn p" onclick="addIng()">＋ 재료 추가</button>',helpOf('ings'))+
 `<div class="card">${liveIngs().length?`<div class="tbl"><table class="ing"><tr><th>재료명</th><th>구매처</th><th>구매 가격(원)</th><th>구매 양</th><th>단위</th><th>수율(%)</th><th>실제 단가</th><th></th></tr>
-${liveIngs().map(i=>`<tr><td><input class="nm" value="${esc(i.name)}" onchange="setIng('${i.id}','name',this.value)"></td>
+${liveIngs().map(i=>`<tr><td><input class="nm" value="${esc(i.name)}" onchange="setIng('${i.id}','name',this.value)">${riseTag(i)}</td>
 <td><input class="vd" value="${esc(i.vendor)}" onchange="setIng('${i.id}','vendor',this.value)"></td>
-<td><input class="num" value="${fn(i.price)}" onchange="setIng('${i.id}','price',this.value)"></td>
+<td><input class="num" value="${fn(i.price)}" onchange="setIng('${i.id}','price',this.value)">${priceAt(i,today()).avg?'<div class="mute small" style="text-align:right">재고와 합친 평균</div>':''}</td>
 <td><input class="num sm" value="${fn(i.qty)}" onchange="setIng('${i.id}','qty',this.value)"></td>
 <td><select onchange="setIng('${i.id}','unit',this.value)">${['g','ml','개','장','봉'].map(u=>`<option ${u===i.unit?'selected':''}>${u}</option>`).join('')}</select></td>
 <td><input class="num sm" value="${fn(i.yield)}" onchange="setIng('${i.id}','yield',this.value)"></td>
@@ -1662,6 +1704,7 @@ menus:(R,C)=>['메뉴별 재료/원가','메뉴 한 그릇에 어떤 재료가 �
 ['레시피를 바꾸면','오늘부터 새 레시피로 계산하고, 지난 판매는 옛날 레시피 그대로 둡니다.','바꾼 날이 오늘이 아니라면 ‘레시피 이력’에서 날짜를 고치세요.'],
 C&&'용어 설명',
 C&&['구매 단가','재료 1g(또는 1개)의 값입니다. ‘재료/구매처’에 적은 가격으로 계산합니다.'],
+C&&['원가 상승 의심','남은 재고 안에 전보다 20% 이상 비싸게 산 것이 섞여 있다는 표시입니다. 싸게 산 것을 다 쓰면 메뉴 원가가 더 오를 수 있으니 판매가를 확인해 보세요.','먼저 산 것부터 쓴다고 보고 계산하며, 싼 것을 다 쓰면 저절로 사라집니다.'],
 C&&['원가 비중','한 그릇 재료비에서 그 재료가 차지하는 비율입니다. 비중이 큰 재료부터 줄이거나 싸게 사면 효과가 큽니다.'],
 R&&C&&['원가율','판매가에서 재료비가 차지하는 비율입니다. 35%를 넘으면 빨간색입니다.','예: 10,000원짜리 메뉴의 재료비가 3,400원이면 34%'],
 R&&C&&['마진','판매가에서 재료비만 뺀 금액입니다. 월세나 인건비는 아직 빼지 않았으니 그대로 남는 돈은 아닙니다.','예: 10,000원 − 3,400원 = 6,600원'],
@@ -1672,7 +1715,8 @@ ings:()=>['재료/구매처','재료를 얼마에 샀는지 적어 두는 곳입
 ['수율(%)','다듬고 나서 실제로 쓰는 양이 몇 %인지입니다. 버리는 부분이 없으면 100으로 두세요.','예: 대파 1kg을 다듬어 850g이 남으면 85'],
 ['실제 단가','버리는 양까지 따진 진짜 1g(또는 1개)의 값입니다.','예: 1g에 3원인 대파도 수율이 85%면 실제로는 약 3.5원'],
 '자주 있는 일',
-['가격이 올랐을 때','새로 산 가격과 양으로 고치시면 됩니다. 고친 날부터 새 가격으로 계산하고, 그 전에 판 것은 그대로 둡니다.','실제로 오른 날이 며칠 전이라면 ‘가격 이력’에서 날짜를 바꿔 주세요.'],
+['가격이 올랐을 때','‘재고 관리’의 ‘구매 입력’에 적으시면 남은 재고와 합친 평균으로 자동으로 바뀝니다. 여기서 직접 고치실 때는 새로 산 가격과 양으로 고치시면 됩니다. 고친 날부터 새 가격으로 계산하고, 그 전에 판 것은 그대로 둡니다.','실제로 오른 날이 며칠 전이라면 ‘가격 이력’에서 날짜를 바꿔 주세요.'],
+['원가 상승 의심','남은 재고 안에 전보다 20% 이상 비싸게 산 것이 섞여 있다는 표시입니다. 싸게 산 것을 다 쓰면 메뉴 원가가 더 오를 수 있으니 판매가를 확인해 보세요.','먼저 산 것부터 쓴다고 보고 계산하며, 싼 것을 다 쓰면 저절로 사라집니다.'],
 ['여러 곳에서<br>살 때','같은 재료라도 구매처마다 따로 등록하세요. 메뉴 원가에는 레시피에서 고른 구매처의 가격이 쓰입니다.']]],
 sales:(R,C)=>['판매 입력','무엇을 몇 개 팔았는지 적는 화면입니다. 적는 즉시 저장되니 저장 버튼을 따로 누르지 않으셔도 됩니다.',['이렇게 쓰세요',
 ['판매 적기','날짜를 확인하고, 메뉴마다 판 개수를 적으세요. 잘못 적었다면 숫자를 고치거나 지우시면 됩니다.'],
@@ -1708,11 +1752,13 @@ can('price')&&['재료를 샀을 때','오른쪽 위 ‘＋ 구매 입력’을 
 ['안전일수',`최소한 며칠 치는 남아 있어야 마음이 놓이는지 정하는 칸입니다. 비워 두면 ${STOCK_DEFAULT_DAYS}일로 계산합니다.`,'매일 배송되는 재료는 짧게, 일주일에 한 번 오는 재료는 길게 잡으시면 좋습니다.'],
 ['상태','<b>부족</b>: 안전일수의 절반 이하로 남았습니다. 먼저 주문하세요.','<b>주의</b>: 안전일수 이하로 남았습니다. 곧 주문하세요.','<b>안전</b>: 넉넉합니다.','<b>사용 없음</b>: 최근에 이 재료를 쓴 메뉴가 팔리지 않았습니다.','<b>미입력</b>: 아직 재고를 적지 않았습니다.','예: 안전일수가 5일이면 2.5일 이하는 부족, 5일 이하는 주의입니다.'],
 ['권장 발주량','안전일수에 일주일 영업일을 더한 만큼 채우려면 얼마나 사야 하는지입니다. 부족과 주의 재료에만 나옵니다.','예: 하루 1kg씩 쓰고, 안전일수 5일, 주 5일 영업이면 10kg이 되도록 알려 드립니다.'],
+C&&['평균 단가','재료를 사면 남은 재고와 새로 산 것을 합쳐 1g(또는 1개)의 평균값을 냅니다. 산 날부터 메뉴 원가에 쓰입니다.','남은 재고를 적지 않았다면 새로 산 가격을 그대로 씁니다.','예: 3원짜리 대파가 2,000g 남았는데 5,000g을 20,000원에 샀다면 약 3.71원'],
+C&&['원가 상승 의심','남은 재고 안에 전보다 20% 이상 비싸게 산 것이 섞여 있다는 표시입니다. 싸게 산 것을 다 쓰면 메뉴 원가가 더 오를 수 있으니 판매가를 확인해 보세요.','먼저 산 것부터 쓴다고 보고 계산하며, 싼 것을 다 쓰면 저절로 사라집니다.'],
 C&&['발주 필요 금액','부족과 주의 재료를 권장 발주량만큼 살 때 드는 돈을 어림한 금액입니다.']]],
 price:()=>['재료 가격 변동','재료 값이 언제 오르내렸는지, 어디가 더 싼지 한눈에 보는 화면입니다.',['이렇게 쓰세요',
-['구매 입력',can('stock')?'재료를 사면 ‘재고 관리’의 ‘＋ 구매 입력’에 적으세요. 여기에 자동으로 쌓입니다.':'재료, 낸 돈 전체, 산 양, 산 날짜를 적고 ‘구매 추가’를 누르세요.','예: 삼겹살 5kg을 90,000원에 샀다면 가격 90,000, 양 5000 → 1g에 18원'],
-['메뉴 원가에도<br>적용','구매를 입력할 때 켜 두면 산 날부터 메뉴 원가가 새 가격으로 바뀝니다. 가격만 비교해 보려는 기록이라면 꺼 두세요.','나중에 아래 목록의 ‘원가에 적용’을 눌러도 됩니다.'],
-['기록 지우기','목록의 ✕를 누르세요. 재고에 더했던 양도 함께 빠집니다.'],
+['구매 입력','재료를 사면 ‘재고 관리’의 ‘＋ 구매 입력’에 적으세요. 여기에 자동으로 쌓입니다.','예: 삼겹살 5kg을 90,000원에 샀다면 가격 90,000, 양 5000 → 1g에 18원'],
+['메뉴 원가','구매를 입력하면 남은 재고와 합친 평균 단가로 메뉴 원가가 자동으로 바뀝니다.'],
+['기록 지우기','목록의 ✕를 누르세요. 재고에 더했던 양도 빠지고 평균 단가도 다시 계산합니다.'],
 '용어 설명',
 ['단가','재료 1g(또는 1개)의 값입니다. 낸 돈을 산 양으로 나눈 값입니다.'],
 ['가격 출렁임','값이 평균에서 얼마나 자주, 크게 오르내렸는지입니다. 7% 이하면 안정적이고, 15%를 넘으면 변동이 큰 재료입니다.','기록이 3건 이상 쌓이면 믿을 만해집니다.'],
@@ -2136,7 +2182,7 @@ const list=rows.filter(r=>f==='all'||(f==='alert'?(r.st==='low'||r.st==='warn'):
 const wu=weeklyUsage(),total=rows.length;
 const fmtLeft=r=>r.left===null?'-':r.left>=100?'100일+':(r.left<10?r.left.toFixed(1):Math.round(r.left))+'일';
 const unitQ=(r,v)=>v===null?'-':fn(Math.round(v*10)/10)+r.g.unit;
-const tr=list.map(r=>`<tr><td><b>${esc(r.g.name)}</b>${C?`<div class="mute small">${esc(r.g.vendor||'')}</div>`:''}</td>
+const tr=list.map(r=>`<tr><td><b>${esc(r.g.name)}</b>${C?`<div class="mute small">${esc(r.g.vendor||'')}</div>`:''}${riseTag(r.g)}</td>
 <td data-v="${r.has?r.qty:''}"><div class="unit end nw"><button class="ic" title="-" onclick="adjStock('${r.g.id}',-${stockStep(r)})">−</button><input class="num" style="width:100px" value="${r.has?fn(r.cnt):''}" placeholder="실사값" onchange="setStock('${r.g.id}',this.value)"><em>${esc(r.g.unit)}</em><button class="ic" title="+" onclick="adjStock('${r.g.id}',${stockStep(r)})">＋</button></div>${r.at?`<div class="mute small" style="text-align:right">${r.at.slice(5)}에 센 값${r.used>0||r.got>0?` · 지금 약 <b style="color:var(--ink)">${unitQ(r,Math.round(r.qty))}</b>`:''}</div>${r.used>0||r.got>0?`<div class="mute small" style="text-align:right">판매 −${fmt(r.used)}${r.got>0&&C?` · 구매 +${fmt(r.got)}`:''}</div>`:''}`:''}</td>
 <td class="nw">${r.use.perWeek>0?unitQ(r,r.use.perWeek):'<span class="mute">-</span>'}</td>
 <td class="nw"><b>${fmtLeft(r)}</b></td>
@@ -2171,23 +2217,23 @@ const price=N(f.price),qty=N(f.qty);
 if(!(price>0)||!(qty>0)){UI.price.err='구매 가격과 구매 양을 모두 입력하세요.';render();return}
 const g=ing(ingId),date=f.date||today(),vendor=(f.vendor||'').trim()||g.vendor||'';
 if(date>today()){UI.price.err='구매일은 오늘까지의 날짜로 입력하세요.';render();return}
-const bp=buyPlan(g,qty,date,f.add!==false);
-undoable(`${g.name} ${fn(qty)}${g.unit} 구매를 추가했습니다.`+(bp.ok?` 지금 재고 약 ${fn(Math.round(bp.to))}${g.unit}.`:bp.why==='off'?' 재고에는 더하지 않았습니다.':bp.why==='none'?' 재고를 아직 세어 넣지 않아 재고에는 더하지 못했습니다.':' 재고를 센 날보다 앞선 구매라 재고에는 더하지 않았습니다.')+(f.apply?` ${date}부터 원가에도 적용됩니다.`:''));
-S.prices.push({id:uid(),ingId,vendor,price,qty,date,t:Date.now(),...(f.add===false?{noAdd:true}:{})});
-if(f.apply){changeIng(g,{price,qty},date,true);if(date>=g.hist[g.hist.length-1].from)g.vendor=vendor}
+const bp=buyPlan(g,qty,date,f.add!==false),uw=buyWarn(g,price,qty,date,f.add!==false,true);
+undoable(`${g.name} ${fn(qty)}${g.unit} 구매를 추가했습니다.`+(bp.ok?` 지금 재고 약 ${fn(Math.round(bp.to))}${g.unit}.`:bp.why==='off'?' 재고에는 더하지 않았습니다.':bp.why==='none'?' 재고를 아직 세어 넣지 않아 재고에는 더하지 못했습니다.':' 재고를 센 날보다 앞선 구매라 재고에는 더하지 않았습니다.')+uw);
+const s0=S.stock[g.id]||{},np={id:uid(),ingId,vendor,price,qty,date,t:Date.now(),...(f.add===false?{noAdd:true}:{})};
+np.left=Math.round(leftBefore(g,np)*100)/100;if(s0.at){np.ca=s0.at;np.ct=s0.t||0}
+const lastBuy=!S.prices.some(p=>p.ingId===ingId&&p.date>date);
+S.prices.push(np);shiftLeft(g,np,1);recalcAvg(g);if(lastBuy)g.vendor=vendor;
 UI.price.err='';UI.price.form={...f,price:'',qty:'',add:true,unit:0,auto:false};
 save();render();
 }
-function delPrice(id){undoable('구매 기록을 지웠습니다. 원가에 적용한 단가는 그대로입니다.');S.prices=S.prices.filter(p=>p.id!==id);save();render()}
-function applyPrice(id){ /* 이 구매 기록의 가격을 원가에 적용. 구매일부터 적용하되, 그 뒤에 이미 다른 가격이 있으면 오늘부터 적용한다 */
-const p=S.prices.find(x=>x.id===id);if(!p)return;const g=ing(p.ingId);if(!g)return;
-const h=histOf(g),from=p.date<=today()&&p.date>=h[h.length-1].from?p.date:today();
-if(!confirm(`${g.name}의 원가를 이 가격으로 바꿀까요?\n\n구매처 ${p.vendor||'-'} · ${won(p.price)} / ${fn(p.qty)}${g.unit}\n(단가 ${fn(pUnit(p))}원/${g.unit})\n\n${from}부터 이 재료가 들어간 모든 메뉴의 원가에 적용됩니다. 그 전에 판 것의 원가는 그대로입니다.`))return;
-undoable(`${g.name}의 새 단가를 ${from}부터 적용합니다.`);
-changeIng(g,{price:p.price,qty:p.qty},from,true);if(p.vendor)g.vendor=p.vendor;save();render();
+function delPrice(id){
+const p=S.prices.find(x=>x.id===id);if(!p)return;const g=ing(p.ingId),live=g&&avgBuys(g).includes(p);
+undoable(live?'구매 기록을 지우고 평균 단가를 다시 계산했습니다.':'구매 기록을 지웠습니다. 메뉴 원가는 그대로입니다.');
+S.prices=S.prices.filter(x=>x.id!==id);if(g){shiftLeft(g,p,-1);if(live)recalcAvg(g)}
+save();render();
 }
 function setPriceForm(k,v){const F=UI.price.form;F[k]=v;if(k==='qty'&&F.unit>0&&N(v)>0){const w=fn(Math.round(F.unit*N(v)));if(w!==F.price){F.price=w;F.auto=true}}if(k==='ingId'){F.unit=0;F.auto=false}if(k==='ingId')UI.price.form.vendor=(ing(v)||{}).vendor||'';render()}
-function buyTyped(k,v){Object.assign(UI.price.form,{[k]:v,unit:0,auto:false});const e=document.getElementById('buyAuto');if(e)e.remove()} /* 다시 그리지 않아 다음 칸 입력이 끊기지 않는다 */
+function buyTyped(k,v){Object.assign(UI.price.form,{[k]:v,unit:0,auto:false});const e=document.getElementById('buyAuto');if(e)e.remove();buyLive()} /* 다시 그리지 않아 다음 칸 입력이 끊기지 않는다 */
 function setPriceSel(v){UI.price.sel=v;render()}
 function setPriceRange(v){UI.price.range=Number(v);render()}
 /* 이름과 단위가 같은 재료의 id 목록(구매처별로 따로 등록한 경우) */
@@ -2227,7 +2273,16 @@ const r=stockRows().find(x=>x.g.id===g.id),s=S.stock[g.id]||{};
 if(!add)return {why:'off'};if(!r||!r.has)return {why:'none'};
 return addsTo({date,t:Date.now()},{...s,t:s.t||1})?{ok:true,from:r.qty,to:Math.max(0,r.cnt-r.used+r.got+qty),same:date===s.at}:{why:'old',at:s.at};
 }
-/* 구매 입력 카드. 재고 관리에 둔다(재고 관리를 볼 수 없는 계정만 재료 가격 변동에 나온다) */
+/* 평균 단가가 어떻게 바뀌는지와, 지금 평균보다 10% 넘게 비싸거나 싼지 */
+const BUY_ALERT=10;
+function buyWarn(g,price,qty,date,add,toast){
+const cu=rawU(priceAt(g,date)),R=v=>fn(Math.round(v*100)/100),x=esc(g.unit);if(!(price>0)||!(qty>0)||!(cu>0))return '';
+const u=price/qty,d=(u-cu)/cu*100,nu=avgUnit(leftBefore(g,{ingId:g.id,date,qty,t:Date.now(),noAdd:!add}),cu,price,qty),big=Math.abs(d)>=BUY_ALERT-1e-9,ch=R(nu)!==R(cu),pc=Math.round(Math.abs(d));
+if(toast)return big&&ch?` 평균 단가가 ${R(cu)}원에서 ${R(nu)}원으로 ${nu>cu?'올랐':'내렸'}습니다.`:'';
+return (big?`<b class="${d>0?'warnc':'pos'}">${d>0?'▲':'▼'} 1${x}에 ${R(u)}원으로, 지금 평균(${R(cu)}원)보다 ${pc}% ${d>0?'비쌉니다':'쌉니다'}.</b> 금액과 양을 맞게 적었는지 확인해 주세요.<br>`:'')+`${esc(g.name)} 평균 단가: ${R(cu)}원 → <b>${R(nu)}원</b>/${x}<br>`;
+}
+function buyLive(){const f=UI.price.form,g=ing(f.ingId),e=document.getElementById('buyWarn');if(g&&e)e.innerHTML=buyWarn(g,N(f.price),N(f.qty),f.date||today(),f.add!==false)}
+/* 구매 입력 카드. 남은 재고를 알아야 평균을 낼 수 있어 재고 관리에만 둔다 */
 function buyCard(){
 const f=UI.price.form,gall=liveIngs();if(!gall.length)return '';
 if(!f.ingId||!ing(f.ingId)||ing(f.ingId).gone){f.ingId=gall[0].id;f.vendor=gall[0].vendor||''}if(!f.date)f.date=today();
@@ -2239,15 +2294,14 @@ return `<div class="card"><div class="card-h"><h2>재료 구매 입력</h2></div
 <div class="fields">
 <label class="fld"><span>재료</span><select onchange="setPriceForm('ingId',this.value)">${gall.map(x=>`<option value="${x.id}" ${x.id===f.ingId?'selected':''}>${esc(x.name)} (${sameIngs(x).size>1&&x.vendor?esc(x.vendor):esc(x.unit)})</option>`).join('')}</select></label>
 <label class="fld"><span>구매처</span><input list="vendors" value="${esc(f.vendor||'')}" placeholder="예: OO정육" onchange="buyTyped('vendor',this.value)"><datalist id="vendors">${[...new Set([...gall.map(x=>x.vendor),...S.prices.map(p=>p.vendor)].filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist></label>
-<label class="fld"><span>구매 가격 (전체 금액)</span><div class="unit"><input class="num" value="${esc(f.price||'')}" placeholder="0" onchange="buyTyped('price',this.value)"><em>원</em></div></label>
+<label class="fld"><span>구매 가격 (전체 금액)</span><div class="unit"><input class="num" value="${esc(f.price||'')}" placeholder="0" oninput="buyTyped('price',this.value)"><em>원</em></div></label>
 <label class="fld"><span>구매 양</span><div class="unit"><input id="buyQty" class="num sm" value="${esc(f.qty||'')}" placeholder="0" onchange="setPriceForm('qty',this.value)"><em>${esc(g.unit)}</em></div></label>
 <label class="fld"><span>구매일</span><input type="date" max="${today()}" value="${f.date}" onchange="if(!KBD)setPriceForm('date',this.value);else UI.price.form.date=this.value" onblur="if(KBD)setPriceForm('date',this.value)"></label>
 <button class="btn p" onclick="addPrice()">구매 추가</button></div>
 <div style="display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:14px">
-<label class="chk"><input type="checkbox" ${add?'checked':''} onchange="setPriceForm('add',this.checked)"> 재고에 더하기</label>
-<label class="chk"><input type="checkbox" ${f.apply?'checked':''} onchange="UI.price.form.apply=this.checked"> 구매일부터 이 가격을 메뉴 원가에도 적용</label></div>
+<label class="chk"><input type="checkbox" ${add?'checked':''} onchange="setPriceForm('add',this.checked)"> 재고에 더하기</label></div>
 ${UI.price.err?`<div class="err" style="margin-top:10px">${UI.price.err}</div>`:''}
-<p class="small ln" style="margin:12px 0 0">${f.auto?`<span id="buyAuto">구매 가격을 지난번 단가(${fn(Math.round(f.unit*100)/100)}원/${esc(g.unit)})에 맞춰 <b>${esc(f.price)}원</b>으로 바꿨습니다. 실제로 낸 돈과 다르면 고쳐 주세요.<br></span>`:''}${note}</p>
+<p class="small ln" style="margin:12px 0 0"><span id="buyWarn">${buyWarn(g,N(f.price),q,f.date,add)}</span>${f.auto?`<span id="buyAuto">구매 가격을 지난번 단가(${fn(Math.round(f.unit*100)/100)}원/${esc(g.unit)})에 맞춰 <b>${esc(f.price)}원</b>으로 바꿨습니다. 실제로 낸 돈과 다르면 고쳐 주세요.<br></span>`:''}${note}</p>
 ${st&&recent.length?`<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:650;font-size:13.5px">최근 구매 ${recent.length}건</summary>
 <div class="tbl" style="margin-top:8px"><table><tr><th>구매일</th><th>재료</th><th>구매처</th><th>구매 가격</th><th>구매 양</th><th></th></tr>${recent.map(p=>{const x=ing(p.ingId);return `<tr><td>${p.date}</td><td>${x?esc(x.name):'-'}</td><td>${esc(p.vendor||'-')}</td><td>${won(p.price)}</td><td>${fn(p.qty)}${x?esc(x.unit):''}</td><td class="nw" style="text-align:right">${x&&!x.gone?`<button class="btn s xs" title="날짜만 오늘로 하고 위 칸에 그대로 채웁니다" onclick="copyBuy('${p.id}')">복사</button> `:''}<button class="ic del" title="삭제" onclick="delPrice('${p.id}')">✕</button></td></tr>`}).join('')}</table></div>
 <p class="mute small" style="margin:8px 0 0">전체 기록과 가격 추이는 <a href="#" onclick="go('price');return false">재료 가격 변동</a>에서 볼 수 있습니다.</p></details>`:''}</div>
@@ -2275,7 +2329,7 @@ const selIds=sel?sameIngs(sel):new Set(),hist=sel?S.prices.filter(p=>selIds.has(
 const best=st&&st.vendors.length?st.vendors[0]:null;
 const movers=all.filter(x=>x.s.pts.length>=2).sort((a,b)=>Math.abs(b.s.change)-Math.abs(a.s.change)).slice(0,5);
 return head('재료 가격 변동','재고 관리에서 입력한 구매 기록으로 가격 추이와 구매처별 단가를 비교합니다. 구매처가 달라도 같은 재료로 묶어서 봅니다.',can('stock')&&gs.length?'<button class="btn s" onclick="goBuy()">＋ 구매 입력하러 가기</button>':'',helpOf('price'))+
-`${can('stock')?'':buyCard()}${!S.prices.length?`<div class="card"><div class="empty">아직 구매 기록이 없습니다. ${can('stock')?'재고 관리의 ‘＋ 구매 입력’에서':'위에서'} 산 재료를 기록하면 여기에 가격 추이와 구매처 비교가 나타납니다.</div></div>`:`
+`${!S.prices.length?`<div class="card"><div class="empty">아직 구매 기록이 없습니다. 재고 관리의 ‘＋ 구매 입력’에서 산 재료를 기록하면 여기에 가격 추이와 구매처 비교가 나타납니다.</div></div>`:`
 <div class="card"><div class="toolbar"><div class="grp2"><label>재료</label><select onchange="setPriceSel(this.value)">${gs.map(g=>`<option value="${g.id}" ${g.id===u.sel?'selected':''}>${esc(g.name)}${priceSeries(g.id).length?'':' (기록 없음)'}</option>`).join('')}</select></div>
 ${seg([['90','최근 90일'],['180','180일'],['365','1년'],['0','전체']],String(u.range),'setPriceRange')}</div>
 ${st?`<div class="kpis" style="margin:0 0 14px">
@@ -2290,7 +2344,7 @@ ${best&&st.vendors.length>1?`<div class="tip">💡 최근 기준으로 <b>${esc(
 <div class="sec">구매 기록 <span class="mute small" style="font-weight:500">(최근순)</span></div>
 ${hist.length?`<div class="tbl"><table><tr><th>구매일</th><th>구매처</th><th>구매 가격</th><th>구매 양</th><th>단가</th><th></th></tr>
 ${hist.map(p=>`<tr><td>${p.date}</td><td>${esc(p.vendor||'-')}</td><td>${won(p.price)}</td><td>${fn(p.qty)}${esc(sel.unit)}</td><td><b>${fn(Math.round(pUnit(p)*100)/100)}</b>원/${esc(sel.unit)}</td>
-<td class="nw" style="text-align:right"><button class="btn s xs" onclick="applyPrice('${p.id}')">원가에 적용</button> <button class="ic del" title="삭제" onclick="delPrice('${p.id}')">✕</button></td></tr>`).join('')}</table></div>`:'<div class="empty" style="padding:16px">이 재료의 기록이 없습니다.</div>'}</div>
+<td class="nw" style="text-align:right"><button class="ic del" title="삭제" onclick="delPrice('${p.id}')">✕</button></td></tr>`).join('')}</table></div>`:'<div class="empty" style="padding:16px">이 재료의 기록이 없습니다.</div>'}</div>
 <div class="card"><div class="card-h"><h2>한눈에 보기</h2><span class="sub">선택 기간 · 전체 재료</span></div>
 <div class="grid g2"><div><div class="sec" style="margin-top:0">가격이 많이 움직인 재료</div>
 ${movers.length?movers.map(x=>`<div class="sim"><span><b>${esc(x.g.name)}</b> <span class="mute small">${fn(Math.round(x.s.first*100)/100)} → ${fn(Math.round(x.s.last*100)/100)}원/${esc(x.g.unit)}</span></span><span class="delta ${x.s.change>0?'neg':'pos'}">${x.s.change>0?'▲':'▼'}${Math.abs(x.s.change).toFixed(1)}%</span></div>`).join(''):'<p class="mute small">기록이 2건 이상인 재료가 없습니다.</p>'}</div>
