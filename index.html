@@ -1169,6 +1169,35 @@ document.addEventListener('mousedown',e=>{KBD=null;MDOWN=!(e.target.closest&&e.t
 const release=()=>setTimeout(()=>{MDOWN=false;if(PENDING)render()},0);
 document.addEventListener('mouseup',release,true);if(typeof window!=='undefined')window.addEventListener('blur',release);
 }
+/* ---- 숫자 칸(input.num) ----
+숫자만 남기고 세 자리마다 쉼표를 자동으로 넣는다. 쉼표는 지워도 다시 생기고, 쉼표 앞에서 지우면 그 앞 숫자가 지워진다.
+data-i=원 단위라 소수점 없음, data-neg=앞에 − 허용. 값을 코드로 바꾸면 브라우저가 change를 부르지 않을 수 있어, 칸을 떠날 때 직접 부른다 */
+function numClean(v,int,neg){
+v=String(v).replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/[．。]/g,'.');
+const m=neg&&/^[^\d.]*[-−－]/.test(v)?'-':'';v=v.replace(/[^\d.]/g,'');
+const i=v.indexOf('.');let a=i<0?v:v.slice(0,i),b=i<0||int?'':'.'+v.slice(i+1).replace(/\./g,'');
+a=a.replace(/^0+(?=\d)/,'');if(!a&&b.length)a='0';
+return m+a.replace(/\B(?=(\d{3})+(?!\d))/g,',')+b;
+}
+const isNum=e=>!!e&&e.tagName==='INPUT'&&e.classList.contains('num');
+function numFormat(e){
+const o=e.value,n=numClean(o,'i' in e.dataset,'neg' in e.dataset);if(n===o)return;
+const right=[...o.slice(e.selectionEnd??o.length)].filter(c=>/[\d.]/.test(c)).length;
+let i=n.length,k=right;while(i>0&&k>0){i--;if(/[\d.]/.test(n[i]))k--} /* 커서 오른쪽에 있던 숫자 개수를 그대로 지킨다 */
+e.value=n;if(document.activeElement===e)e.setSelectionRange(i,i);
+}
+if(typeof document!=='undefined'&&document.addEventListener){
+document.addEventListener('focusin',e=>{if(isNum(e.target)){e.target._v=e.target.value;e.target.inputMode='neg' in e.target.dataset?'text':'i' in e.target.dataset?'numeric':'decimal';e.target.autocomplete='off'}});
+document.addEventListener('beforeinput',e=>{const t=e.target;if(!isNum(t)||e.isComposing)return;
+if(e.inputType==='insertText'&&e.data&&!/[\d０-９]/.test(e.data)&&!(/^[.．。]$/.test(e.data)&&!('i' in t.dataset)&&!t.value.includes('.'))&&!(/^[-−－]$/.test(e.data)&&'neg' in t.dataset)){e.preventDefault();return}
+const a=t.selectionStart;if(a===t.selectionEnd){if(e.inputType==='deleteContentBackward'&&t.value[a-1]===',')t.setSelectionRange(a-1,a-1);else if(e.inputType==='deleteContentForward'&&t.value[a]===',')t.setSelectionRange(a+1,a+1)}},true);
+document.addEventListener('input',e=>{if(isNum(e.target)&&!e.isComposing)numFormat(e.target)},true);
+document.addEventListener('compositionend',e=>{const t=e.target;if(isNum(t)){numFormat(t);t.dispatchEvent(new Event('input',{bubbles:true}))}},true); /* 한글 자판 상태로 친 글자 */
+document.addEventListener('change',e=>{if(isNum(e.target))e.target._v=e.target.value},true);
+const flush=t=>{if(isNum(t)&&t._v!==undefined&&t.value!==t._v)t.dispatchEvent(new Event('change',{bubbles:true}))};
+document.addEventListener('focusout',e=>flush(e.target),true);
+document.addEventListener('keydown',e=>{if(e.key==='Enter')flush(e.target)});
+}
 function focusPos(app){
 const a=document.activeElement;
 if(!app||lastTab!==tab)return null;
@@ -1199,7 +1228,7 @@ el.innerHTML=`<div class="ov" onmousedown="if(event.target===this)closeMenuModal
 <label class="fld"><span>메뉴명</span><input id="mName" value="${m?esc(m.name):''}" placeholder="예: 김치찌개" onkeydown="if(event.key==='Enter'){event.preventDefault();(document.getElementById('mPrice')||document.getElementById('mSave')).focus()}"></label>
 <div class="fld"><span>판매 시간</span>
 <div class="opts">${Object.entries(SERVE).map(([k,l])=>`<label class="opt"><input type="radio" name="mserve" value="${k}" ${UI.modal.serve===k?'checked':''} onchange="UI.modal.serve='${k}'"><span class="o-${k}">${l}</span></label>`).join('')}</div></div>
-${see('rev')?`<label class="fld"><span>판매가</span><div class="unit"><input id="mPrice" class="num" style="width:160px" value="${m?fmt(m.price):''}" placeholder="0" onkeydown="if(event.key==='Enter')saveMenuModal()"><em>원</em></div></label>`:''}
+${see('rev')?`<label class="fld"><span>판매가</span><div class="unit"><input id="mPrice" class="num" style="width:160px" value="${m?fmt(m.price):''}" data-i placeholder="0" onkeydown="if(event.key==='Enter')saveMenuModal()"><em>원</em></div></label>`:''}
 ${m&&see('rev')&&N(m.price)>0?`<label class="fld"><span>가격을 바꿨다면, 새 가격 적용 시작일</span><input id="mFrom" type="date" max="${today()}" value="${today()}" style="width:170px"></label>`:''}
 <div id="mErr" class="err" role="alert"></div>
 ${!see('rev')?'<p class="mute small" style="margin:0">판매가는 볼 수 있는 계정에서 입력합니다.</p>':m?'<p class="mute small" style="margin:0">가격을 바꾸면 적용 시작일부터의 판매에만 새 가격을 쓰고, 그 전 판매는 이전 가격 그대로 남습니다.'+(phistOf(m).length>1?`<br>지난 가격: ${m.phist.map(e=>`${e.from?e.from+'부터':'처음'} ${won(e.price)}`).join(' → ')}`:'')+'</p>':'<p class="mute small" style="margin:0">재료와 원가는 등록 후 “메뉴별 재료/원가” 탭에서 입력합니다.</p>'}
@@ -2008,7 +2037,7 @@ const sel=months.length?`<label class="fld"><span>월 선택</span><select oncha
 return head('손익 계산','매출액을 넣으면 월세·원재료비·인건비·세금이 반영된 순이익이 나옵니다.','',helpOf('pnl'))+
 `<div class="card">
 <div class="toolbar" style="margin-bottom:16px">${seg([['manual','매출액 직접 입력'],['qty','메뉴별 판매량으로 계산'],['month','저장된 월 판매기록']],u.src,"P.bind(null,'src')")}</div>
-${u.src==='manual'?`<div class="fields"><label class="fld"><span>월 매출액</span><div class="unit"><input class="num" style="width:180px;font-size:18px;font-weight:700" value="${fmt(N(u.rev))}" onchange="P('rev',this.value)"><em>원</em></div></label></div>`:''}
+${u.src==='manual'?`<div class="fields"><label class="fld"><span>월 매출액</span><div class="unit"><input class="num" style="width:180px;font-size:18px;font-weight:700" value="${fmt(N(u.rev))}" data-i onchange="P('rev',this.value)"><em>원</em></div></label></div>`:''}
 ${u.src==='qty'?`<div class="fields">${S.menus.map(m=>`<label class="fld"><span>${esc(m.name)}</span><div class="unit"><input class="num sm" value="${u.qty[m.id]||''}" placeholder="0" onchange="UI.pnl.qty['${m.id}']=this.value;render()"><em>개</em></div></label>`).join('')}</div>`:''}
 ${u.src==='month'?(months.length?`<div class="fields">${sel}</div>`:'<div class="empty" style="padding:12px">저장된 판매 기록이 없습니다. “판매 입력” 탭에서 먼저 입력하세요.</div>'):''}
 <p class="mute small" style="margin:12px 0 0">${note}</p>
@@ -2083,7 +2112,7 @@ const marginRate=base?(()=>{const lo=base*0.98,hi=base*1.02;return (pnl(hi,rate,
 const custom=(()=>{const rq=revForNet(target,rate,cm,{labor:delta}),rr=rq?pnl(rq,rate,cm,{labor:delta}):null;return {rq,rr,labTotal:L0+delta,labRatio:rq?pct(L0+delta,rq):0}})();
 return head('목표 순이익 역산','원하는 월 순이익을 정하면 필요한 매출을 거꾸로 계산하고, 그 매출에서 각 비용의 비중이 어떻게 바뀌는지 보여 줍니다. 인건비를 줄일지, 늘려서 매출을 키울지도 비교합니다.',ymPick(cm,'setGoalM'),helpOf('goal'))+
 `<div class="card"><div class="fields" style="align-items:flex-start">
-<label class="fld"><span>목표 월 순이익</span><div class="unit"><input class="num" style="width:190px;font-size:18px;font-weight:700" value="${fmt(target)}" onchange="setGoal(this.value)"><em>원</em></div></label>
+<label class="fld"><span>목표 월 순이익</span><div class="unit"><input class="num" style="width:190px;font-size:18px;font-weight:700" value="${fmt(target)}" data-i onchange="setGoal(this.value)"><em>원</em></div></label>
 <label class="fld"><span>월 영업일</span><div class="unit"><input class="num sm" value="${days}" onchange="setGoalDays(this.value)"><em>일</em></div>
 <span class="mute small">${manual?'직접 지정한 값 · <a href="#" onclick="setGoalDays(\'\');return false">자동으로 되돌리기</a>':`${cm} 달력 기준 자동 계산 (영업 요일 ${[...openDaysSet()].sort().map(d=>DOW[d]).join('')}${(()=>{const ex=Object.keys(S.openExtra||{}).filter(d=>monthOf(d)===cm).length,off=Object.keys(S.openOff||{}).filter(d=>monthOf(d)===cm).length;return (ex?' + 단발 '+ex+'일':'')+(off?' − 휴무 '+off+'일':'')})()})`}</span></label>
 <div class="fld"><span>비용 기준</span><div class="mute" style="padding:9px 0">${cm} ${st.exact?'(이 달에 저장된 값)':st.fromMonth?`(${st.fromMonth} 값 적용)`:'(기본값)'}</div></div></div></div>
@@ -2110,7 +2139,7 @@ ${rows.map(r=>`<tr><td><b>${r.label}</b><div class="mute small">${r.desc}</div><
 </table></div>
 ${unit?`<div class="tip ln">💡 <b>인건비를 1원 더 쓰면, 같은 목표 순이익을 지키기 위해 매출이 약 ${unit.toFixed(2)}원 더 필요합니다.</b><br>매출 100원이 늘 때 비용·세금을 빼고 남는 순이익이 약 ${(marginRate*100).toFixed(0)}원이기 때문입니다.<br>· <b>월 ${won(100000)}을 더 쓰려면 ${won(unit*100000)}의 추가 매출이 생겨야 본전</b>입니다.<br>· 월 ${won(100000)}을 줄이면 같은 이익을 위해 필요한 매출이 ${won(unit*100000)} 줄어듭니다.</div>`:''}
 <div class="sec" style="margin-top:20px">직접 넣어서 비교하기</div>
-<div class="fields"><label class="fld"><span>월 인건비 증감 (줄이면 −)</span><div class="unit"><input class="num" value="${fmt(delta)}" onchange="setGoalLabor(this.value)"><em>원</em></div></label></div>
+<div class="fields"><label class="fld"><span>월 인건비 증감 (줄이면 −)</span><div class="unit"><input class="num" value="${fmt(delta)}" data-i data-neg onchange="setGoalLabor(this.value)"><em>원</em></div></label></div>
 ${custom.rq?`<div class="kpis"><div class="kpi"><small>필요 월 매출</small><b>${won(custom.rq)}</b><span>${custom.rq-base>=0?'+':''}${won(custom.rq-base)} (지금 대비)</span></div>
 <div class="kpi"><small>그때 월 인건비</small><b>${won(custom.labTotal)}</b><span>매출의 ${pf(custom.labRatio)}</span></div>
 <div class="kpi"><small>그때 하루 판매</small><b>${bowls(custom.rq)}</b><span>영업일 ${days}일 기준</span></div></div>`:''}
@@ -2294,7 +2323,7 @@ return `<div class="card"><div class="card-h"><h2>재료 구매 입력</h2></div
 <div class="fields">
 <label class="fld"><span>재료</span><select onchange="setPriceForm('ingId',this.value)">${gall.map(x=>`<option value="${x.id}" ${x.id===f.ingId?'selected':''}>${esc(x.name)} (${sameIngs(x).size>1&&x.vendor?esc(x.vendor):esc(x.unit)})</option>`).join('')}</select></label>
 <label class="fld"><span>구매처</span><input list="vendors" value="${esc(f.vendor||'')}" placeholder="예: OO정육" onchange="buyTyped('vendor',this.value)"><datalist id="vendors">${[...new Set([...gall.map(x=>x.vendor),...S.prices.map(p=>p.vendor)].filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist></label>
-<label class="fld"><span>구매 가격 (전체 금액)</span><div class="unit"><input class="num" value="${esc(f.price||'')}" placeholder="0" oninput="buyTyped('price',this.value)"><em>원</em></div></label>
+<label class="fld"><span>구매 가격 (전체 금액)</span><div class="unit"><input class="num" value="${esc(f.price||'')}" data-i placeholder="0" oninput="buyTyped('price',this.value)"><em>원</em></div></label>
 <label class="fld"><span>구매 양</span><div class="unit"><input id="buyQty" class="num sm" value="${esc(f.qty||'')}" placeholder="0" onchange="setPriceForm('qty',this.value)"><em>${esc(g.unit)}</em></div></label>
 <label class="fld"><span>구매일</span><input type="date" max="${today()}" value="${f.date}" onchange="if(!KBD)setPriceForm('date',this.value);else UI.price.form.date=this.value" onblur="if(KBD)setPriceForm('date',this.value)"></label>
 <button class="btn p" onclick="addPrice()">구매 추가</button></div>
