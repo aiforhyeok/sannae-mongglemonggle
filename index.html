@@ -1315,6 +1315,7 @@ const mt=/\((\d)\)\s*$/.exec(n),mul=mt?+mt[1]:1,base=n.replace(/\(\d\)\s*$/,'').
 const k=t=>t.replace(/[^0-9a-z가-힣]/gi,'').toLowerCase(),a=k(base),sub=(x,y)=>{let i=0;for(const c of y)if(c===x[i])i++;return i===x.length};
 const lcs=(x,y)=>{let b=0;for(let i=0;i<x.length;i++)for(let j=i+1;j<=x.length;j++)if(j-i>b&&y.includes(x.slice(i,j)))b=j-i;return b};
 const ok=m=>Math.abs(N(menuPriceAt(m,today()))*mul-unit)<1,nm=base.trim()||n,ex=S.menus.find(m=>k(m.name)===a);
+if(/^도토리묵(무침)?$/.test(a))return {id:'-',mul:1,name:nm}; /* 없어진 메뉴(도토리묵밥은 해당 없음) */
 if(ex)return {id:ex.id,mul:mul>1&&!ok(ex)&&Math.abs(N(ex.price)-unit)<1?1:mul,name:nm};
 const c=S.menus.filter(ok).map(m=>{const b=k(m.name);return {m,s:a&&(sub(a,b)||sub(b,a))?100-Math.abs(a.length-b.length):lcs(a,b)>=2?lcs(a,b):0}}).filter(x=>x.s).sort((x,y)=>y.s-x.s);
 return c.length?{id:c[0].m.id,mul,name:nm}:{id:'',mul:1,name:n.replace(/^\((점심|저녁|식후|포장)\)\s*/,'').replace(/^\+\s*/,'')};
@@ -1325,20 +1326,20 @@ const f=el.files[0];el.value='';if(!f)return;
 let r=null;try{r=posRows(await readXlsx(await f.arrayBuffer()))}catch(e){}
 if(!r||!r.rows.length){alert('판매 내역을 찾지 못했습니다.\n포스에서 받은 매출 리포트(.xlsx)인지 확인해 주세요. ‘일자별 상품 주문 합계’ 시트가 있어야 합니다.');return}
 const g={};r.rows.forEach(x=>{const o=g[x.n]||(g[x.n]={n:x.n,cat:x.cat,q:0,a:0});o.q+=x.q;o.a+=x.a});
-const items=Object.values(g).filter(o=>o.q>0).sort((a,b)=>b.a-a.a).map(o=>({...o,...posGuess(o.n,o.a/o.q)})).sort((a,b)=>!!a.id-!!b.id);
+const items=Object.values(g).filter(o=>o.q>0).sort((a,b)=>b.a-a.a).map(o=>({...o,...posGuess(o.n,o.a/o.q)})).sort((a,b)=>(a.id==='-'?0:a.id?2:1)-(b.id==='-'?0:b.id?2:1));
 POS={f:f.name,...r,items,wipe:!S.settings.posAt,from:r.days[0],to:r.days[r.days.length-1]};posModal();
 }
 const posIn=k=>{const [a,b]=keyRange(k);return a<=POS.to&&b>=POS.from};
 function posModal(){
-const P=POS,tot=P.rows.reduce((a,r)=>a+r.a,0),dt={};P.rows.forEach(r=>{dt[r.d]=(dt[r.d]||0)+r.a});
+const P=POS,cut=P.items.filter(i=>i.id==='-').reduce((a,i)=>a+i.a,0),tot=P.rows.reduce((a,r)=>a+r.a,0)-cut,dt={};P.rows.forEach(r=>{dt[r.d]=(dt[r.d]||0)+r.a});
 const bad=P.pay?[...new Set([...P.days,...Object.keys(P.pay)])].filter(d=>Math.abs((P.pay[d]||0)-(dt[d]||0))>=1):null,old=Object.keys(S.sales),inn=old.filter(posIn).length,out=old.length-inn,nw=P.items.filter(i=>!i.id).length;
 const sc=document.querySelector('#modal .dlg-b'),top=sc?sc.scrollTop:0;UI.modal={id:null,pos:true};
 document.getElementById('modal').innerHTML=`<div class="ov"><div class="dlg wide" role="dialog" aria-modal="true" aria-labelledby="dlgT" style="width:min(680px,100%)">
 <div class="dlg-h"><h2 id="dlgT">매출 엑셀 불러오기</h2><button class="ic" title="닫기" aria-label="닫기" onclick="closeMenuModal()">✕</button></div>
 <div class="dlg-b"><p class="ln" style="margin:0"><b>${P.from} ~ ${P.to}</b> · 판매한 날 ${Object.keys(dt).length}일 · 매출 <b>${won(tot)}</b><br>
-<span class="small ${bad&&bad.length?'neg':'mute'}">${bad===null?'':bad.length?`결제 합계와 다른 날이 ${bad.length}일 있습니다: ${bad.slice(0,5).join(', ')}`:'날짜마다 결제 합계와 맞는 것을 확인했습니다.'}</span></p>
-<p class="small mute ln" style="margin:10px 0 0">판매 기록만 바뀝니다. 메뉴의 재료와 원가, 재고, 비용, 직원 설정은 그대로입니다.<br>점심·저녁·포장으로 나뉜 상품은 같은 메뉴로 합치고, 부대찌개 (2)는 2인분으로 셉니다.<br>다르게 연결된 것이 있으면 고쳐 주세요.</p>
-<div class="tbl" style="margin-top:12px;max-height:300px;overflow:auto"><table><tr><th>엑셀 상품명</th><th>개수</th><th>매출</th><th style="text-align:left">넣을 메뉴</th></tr>${P.items.map((x,i)=>`<tr><td>${esc(x.n)}</td><td>${fn(x.q)}</td><td>${won(x.a)}</td><td style="text-align:left"><select onchange="POS.items[${i}].id=this.value;posModal()" style="max-width:190px"><option value="">＋ 새 메뉴로 등록</option>${S.menus.map(m=>`<option value="${m.id}" ${m.id===x.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select>${x.mul>1&&x.id?` <span class="mute small">× ${x.mul}인분</span>`:''}${x.id?'':' <span class="tag t-warn">새 메뉴</span>'}</td></tr>`).join('')}</table></div>
+<span class="small ${bad&&bad.length?'neg':'mute'}">${bad===null?'':bad.length?`결제 합계와 다른 날이 ${bad.length}일 있습니다: ${bad.slice(0,5).join(', ')}`:'엑셀 안의 상품 매출과 결제 합계가 날짜마다 맞습니다.'}${cut?`<br>넣지 않는 상품 ${won(cut)}은 뺀 금액입니다.`:''}</span></p>
+<p class="small mute ln" style="margin:10px 0 0">판매 기록만 바뀝니다. 메뉴의 재료와 원가, 재고, 비용, 직원 설정은 그대로입니다.<br>점심·저녁·포장으로 나뉜 상품은 같은 메뉴로 합치고, 부대찌개 (2)는 2개로 셉니다.<br>다르게 연결된 것이 있으면 고쳐 주세요.</p>
+<div class="tbl" style="margin-top:12px;max-height:300px;overflow:auto"><table><tr><th>엑셀 상품명</th><th>개수</th><th>매출</th><th style="text-align:left">넣을 메뉴</th></tr>${P.items.map((x,i)=>`<tr><td>${esc(x.n)}</td><td>${fn(x.q)}</td><td>${won(x.a)}</td><td style="text-align:left"><select onchange="POS.items[${i}].id=this.value;posModal()" style="max-width:190px"><option value="">＋ 새 메뉴로 등록</option><option value="-" ${x.id==='-'?'selected':''}>넣지 않음</option>${S.menus.map(m=>`<option value="${m.id}" ${m.id===x.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select>${x.id==='-'?' <span class="tag t-gray">제외</span>':x.mul>1&&x.id?` <span class="mute small">${fn(x.q*x.mul)}개로</span>`:''}${x.id?'':' <span class="tag t-warn">새 메뉴</span>'}</td></tr>`).join('')}</table></div>
 ${out?`<label class="chk" style="margin-top:14px"><input type="checkbox" style="width:auto" ${P.wipe?'checked':''} onchange="POS.wipe=this.checked;posModal()"> 엑셀 기간 밖의 판매 기록 ${out}건도 모두 지우기</label>`:''}
 <p class="small ln" style="margin:10px 0 0">지금 있는 판매 기록 <b>${P.wipe?old.length:inn}건</b>을 지우고 엑셀 내용을 넣습니다.${out&&!P.wipe?` 기간 밖의 ${out}건은 남깁니다.`:''}${nw?`<br>새 메뉴는 재료를 넣기 전까지 원가가 0원으로 계산됩니다.`:''}</p></div>
 <div class="dlg-f"><span style="flex:1"></span><button class="btn s" onclick="closeMenuModal()">취소</button><button class="btn p" id="mSave" onclick="posSave()">판매 기록 바꾸기</button></div></div></div>`;
@@ -1347,7 +1348,7 @@ document.removeEventListener('keydown',modalKey);document.addEventListener('keyd
 }
 function posSave(){
 const P=POS;if(!P||!PERM.admin)return;const undo=undoAct(),by={},made={};
-P.items.forEach(x=>{let id=x.id;if(!id){const nm=x.name.trim(),k=nameKey(nm);id=made[k];
+P.items.forEach(x=>{let id=x.id;if(id==='-')return;if(!id){const nm=x.name.trim(),k=nameKey(nm);id=made[k];
 if(!id){id=made[k]=uid();const l=/점심/.test(x.n),d=/저녁|식후/.test(x.n);S.menus.push({id,name:nm,price:Math.round(x.a/x.q),serve:l?'lunch':d?'dinner':'both',recipe:[]})}}
 by[x.n]={id,mul:x.id?x.mul:1}});
 Object.keys(S.sales).forEach(k=>{if(P.wipe||posIn(k))delete S.sales[k]});
@@ -1355,7 +1356,7 @@ Object.keys(S.sales).forEach(k=>{if(P.wipe||posIn(k))delete S.sales[k]});
 const sum={};P.rows.forEach(r=>{const b=by[r.n];if(!b)return;const o=(sum[r.d]=sum[r.d]||{}),e=o[b.id]=o[b.id]||{q:0,a:0};e.q+=r.q*b.mul;e.a+=r.a});
 Object.entries(sum).forEach(([d,o])=>Object.entries(o).forEach(([id,e])=>{if(!(e.q>0))return;const m=S.menus.find(x=>x.id===id);(S.sales[d]=S.sales[d]||{})[id]={q:e.q,p:e.a/e.q,c:costOn(m,d)}}));
 P.days.forEach(d=>{if(!S.sales[d]&&openDaysSet().has(dowOf(d)))S.openOff[d]=true}); /* 영업 요일인데 판매가 없던 날은 휴무 */
-const n=Object.keys(sum).length,a=P.rows.reduce((x,r)=>x+r.a,0),mk=Object.keys(made).length;POS=null;
+const n=Object.keys(sum).length,a=P.rows.reduce((x,r)=>x+(by[r.n]?r.a:0),0),mk=Object.keys(made).length;POS=null;
 UI.sale.mode='day';UI.sale.date=P.to<=today()?P.to:today();S.settings.posAt=today();delete S.sample;clearCost();
 setToast(`${n}일 치 판매 기록(${won(a)})을 넣었습니다.${mk?` 새 메뉴 ${mk}개를 등록했습니다.`:''}`,[undo]);save();closeMenuModal();render();
 }
